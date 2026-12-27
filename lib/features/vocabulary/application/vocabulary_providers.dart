@@ -67,6 +67,11 @@ final vocabularySearchQueryProvider =
       VocabularySearchQueryNotifier.new,
     );
 
+/// Returns all published vocabulary entries without search filtering.
+final allPublishedWordsProvider = FutureProvider<List<VocabularyWord>>((ref) {
+  return ref.watch(vocabularyRepositoryProvider).getAllPublishedWords();
+});
+
 /// Returns published vocabulary filtered by [vocabularySearchQueryProvider].
 final vocabularySearchResultsProvider = FutureProvider<List<VocabularyWord>>((
   ref,

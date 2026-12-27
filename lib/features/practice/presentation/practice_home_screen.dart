@@ -118,6 +118,31 @@ class PracticeHomeScreen extends ConsumerWidget {
                     ),
                   ),
                   const SizedBox(height: AppSpacing.lg),
+                  const SectionHeader(title: 'Quiz'),
+                  const SizedBox(height: AppSpacing.sm),
+                  LexivoraCard(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'Multiple-choice quiz',
+                          style: textTheme.titleMedium,
+                        ),
+                        const SizedBox(height: AppSpacing.xs),
+                        Text(
+                          'Test word meanings with instant feedback and answer review.',
+                          style: textTheme.bodyMedium,
+                        ),
+                        const SizedBox(height: AppSpacing.md),
+                        LexivoraSecondaryButton(
+                          label: 'Start quiz',
+                          icon: Icons.quiz_outlined,
+                          onPressed: () => context.push(AppRoutes.quiz),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: AppSpacing.lg),
                   const SectionHeader(title: 'Preferences'),
                   const SizedBox(height: AppSpacing.sm),
                   LexivoraCard(

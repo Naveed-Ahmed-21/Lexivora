@@ -7,6 +7,7 @@ import '../features/onboarding/presentation/onboarding_screen.dart';
 import '../features/practice/presentation/flashcard_session_screen.dart';
 import '../features/practice/presentation/learning_level_screen.dart';
 import '../features/practice/presentation/practice_home_screen.dart';
+import '../features/practice/presentation/quiz_session_screen.dart';
 import '../features/splash/presentation/splash_screen.dart';
 import '../features/vocabulary/presentation/today_screen.dart';
 import '../features/vocabulary/presentation/vocabulary_list_screen.dart';
@@ -22,6 +23,7 @@ abstract final class AppRoutes {
   static const String practice = '/practice';
   static const String learningLevel = '/practice/level';
   static const String flashcards = '/practice/flashcards';
+  static const String quiz = '/practice/quiz';
   static const String wordDetail = '/vocabulary/:wordId';
 
   static String wordDetailPath(String wordId) => '/vocabulary/$wordId';
@@ -86,6 +88,11 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         path: AppRoutes.flashcards,
         name: 'flashcards',
         builder: (context, state) => const FlashcardSessionScreen(),
+      ),
+      GoRoute(
+        path: AppRoutes.quiz,
+        name: 'quiz',
+        builder: (context, state) => const QuizSessionScreen(),
       ),
       GoRoute(
         path: AppRoutes.wordDetail,
