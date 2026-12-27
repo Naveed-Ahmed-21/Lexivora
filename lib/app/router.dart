@@ -3,19 +3,26 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../core/widgets/state_views.dart';
-import '../features/onboarding/presentation/foundation_ready_screen.dart';
 import '../features/onboarding/presentation/onboarding_screen.dart';
 import '../features/splash/presentation/splash_screen.dart';
+import '../features/vocabulary/presentation/today_screen.dart';
+import '../features/vocabulary/presentation/vocabulary_list_screen.dart';
+import '../features/vocabulary/presentation/word_detail_screen.dart';
+import 'main_shell.dart';
 
 /// Centralized route paths for Lexivora.
 abstract final class AppRoutes {
   static const String splash = '/';
   static const String onboarding = '/onboarding';
-  static const String foundationReady = '/foundation-ready';
+  static const String today = '/today';
+  static const String vocabulary = '/vocabulary';
+  static const String wordDetail = '/vocabulary/:wordId';
+
+  static String wordDetailPath(String wordId) => '/vocabulary/$wordId';
 }
 
 /// Application router provided via Riverpod so redirects and tests can
-/// override state cleanly in future milestones.
+/// override state cleanly.
 final appRouterProvider = Provider<GoRouter>((ref) {
   return GoRouter(
     initialLocation: AppRoutes.splash,
@@ -30,10 +37,36 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         name: 'onboarding',
         builder: (context, state) => const OnboardingScreen(),
       ),
+      StatefulShellRoute.indexedStack(
+        builder: (context, state, navigationShell) {
+          return MainShell(navigationShell: navigationShell);
+        },
+        branches: [
+          StatefulShellBranch(
+            routes: [
+              GoRoute(
+                path: AppRoutes.today,
+                name: 'today',
+                builder: (context, state) => const TodayScreen(),
+              ),
+            ],
+          ),
+          StatefulShellBranch(
+            routes: [
+              GoRoute(
+                path: AppRoutes.vocabulary,
+                name: 'vocabulary',
+                builder: (context, state) => const VocabularyListScreen(),
+              ),
+            ],
+          ),
+        ],
+      ),
       GoRoute(
-        path: AppRoutes.foundationReady,
-        name: 'foundationReady',
-        builder: (context, state) => const FoundationReadyScreen(),
+        path: AppRoutes.wordDetail,
+        name: 'wordDetail',
+        builder: (context, state) =>
+            WordDetailScreen(wordId: state.pathParameters['wordId'] ?? ''),
       ),
     ],
     errorBuilder: (context, state) => Scaffold(

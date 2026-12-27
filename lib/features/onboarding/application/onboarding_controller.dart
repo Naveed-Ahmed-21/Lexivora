@@ -1,14 +1,19 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../shared/providers/app_providers.dart';
 import '../domain/onboarding_state.dart';
 
-/// Riverpod 3 controller for the Task 01 onboarding foundation flow.
-///
-/// State is kept in memory for this milestone; persistent storage and Firebase
-/// account syncing will be added in later tasks.
+/// Riverpod 3 controller for Lexivora onboarding with local persistence.
 class OnboardingController extends Notifier<OnboardingState> {
   @override
-  OnboardingState build() => const OnboardingState();
+  OnboardingState build() {
+    final prefs = ref.watch(preferencesServiceProvider);
+    final savedFocus = LearningFocus.values.firstWhere(
+      (item) => item.name == prefs.learningFocusKey,
+      orElse: () => LearningFocus.everyday,
+    );
+    return OnboardingState(displayName: prefs.displayName, focus: savedFocus);
+  }
 
   void nextStep() {
     if (state.isLastStep) return;
@@ -33,9 +38,6 @@ class OnboardingController extends Notifier<OnboardingState> {
   }
 
   /// Validates the optional display name before finishing onboarding.
-  ///
-  /// Blank names are allowed because account setup is deferred to a later task.
-  /// If a learner enters a name, it must be at least 2 characters.
   bool validateBeforeComplete() {
     final trimmed = state.displayName.trim();
     if (trimmed.isNotEmpty && trimmed.length < 2) {
@@ -48,6 +50,17 @@ class OnboardingController extends Notifier<OnboardingState> {
     return true;
   }
 
+  /// Validates and persists onboarding completion and learner preferences.
+  Future<bool> completeOnboarding() async {
+    if (!validateBeforeComplete()) return false;
+    final prefs = ref.read(preferencesServiceProvider);
+    await prefs.saveOnboarding(
+      displayName: state.displayName,
+      learningFocusKey: state.focus.name,
+    );
+    return true;
+  }
+
   void reset() {
     state = const OnboardingState();
   }
@@ -57,3 +70,8 @@ final onboardingControllerProvider =
     NotifierProvider<OnboardingController, OnboardingState>(
       OnboardingController.new,
     );
+
+/// Whether the learner has already completed onboarding on this device.
+final hasCompletedOnboardingProvider = Provider<bool>((ref) {
+  return ref.watch(preferencesServiceProvider).hasCompletedOnboarding;
+});

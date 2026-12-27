@@ -38,7 +38,7 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
     super.dispose();
   }
 
-  void _handleContinue() {
+  Future<void> _handleContinue() async {
     final controller = ref.read(onboardingControllerProvider.notifier);
     final state = ref.read(onboardingControllerProvider);
 
@@ -47,8 +47,9 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
       return;
     }
 
-    if (controller.validateBeforeComplete()) {
-      context.go(AppRoutes.foundationReady);
+    final completed = await controller.completeOnboarding();
+    if (completed && mounted) {
+      context.go(AppRoutes.today);
     }
   }
 
