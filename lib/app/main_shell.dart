@@ -3,7 +3,8 @@ import 'package:go_router/go_router.dart';
 
 import 'theme/app_colors.dart';
 
-/// Persistent navigation shell with **Today** and **Vocabulary** tabs only.
+/// Persistent navigation shell with **Today**, **Vocabulary**, and
+/// **Practice** tabs.
 class MainShell extends StatelessWidget {
   const MainShell({super.key, required this.navigationShell});
 
@@ -44,6 +45,11 @@ class MainShell extends StatelessWidget {
                 color: AppColors.primary,
               ),
               label: 'Vocabulary',
+            ),
+            NavigationDestination(
+              icon: Icon(Icons.style_outlined),
+              selectedIcon: Icon(Icons.style_rounded, color: AppColors.primary),
+              label: 'Practice',
             ),
           ],
         ),

@@ -33,7 +33,7 @@ Widget _buildApp({
 void main() {
   group('Task 02 Vocabulary journeys', () {
     testWidgets(
-      'returning learner lands on Today with 10 words and only 2 nav tabs',
+      'returning learner lands on Today with 10 words and 3 nav tabs',
       (tester) async {
         await tester.pumpWidget(_buildApp());
         await tester.pump(AppMotion.splashDelay);
@@ -44,10 +44,11 @@ void main() {
         expect(find.text('of 10 learned'), findsOneWidget);
         expect(find.text('10 words selected for today'), findsOneWidget);
 
-        // Only Today and Vocabulary tabs exist.
-        expect(find.byType(NavigationDestination), findsNWidgets(2));
+        // Today, Vocabulary, and Practice tabs exist.
+        expect(find.byType(NavigationDestination), findsNWidgets(3));
         expect(find.text('Today'), findsOneWidget);
         expect(find.text('Vocabulary'), findsOneWidget);
+        expect(find.text('Practice'), findsOneWidget);
         expect(find.text('Profile'), findsNothing);
       },
     );

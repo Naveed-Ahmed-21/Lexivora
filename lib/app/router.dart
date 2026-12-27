@@ -4,6 +4,9 @@ import 'package:go_router/go_router.dart';
 
 import '../core/widgets/state_views.dart';
 import '../features/onboarding/presentation/onboarding_screen.dart';
+import '../features/practice/presentation/flashcard_session_screen.dart';
+import '../features/practice/presentation/learning_level_screen.dart';
+import '../features/practice/presentation/practice_home_screen.dart';
 import '../features/splash/presentation/splash_screen.dart';
 import '../features/vocabulary/presentation/today_screen.dart';
 import '../features/vocabulary/presentation/vocabulary_list_screen.dart';
@@ -16,6 +19,9 @@ abstract final class AppRoutes {
   static const String onboarding = '/onboarding';
   static const String today = '/today';
   static const String vocabulary = '/vocabulary';
+  static const String practice = '/practice';
+  static const String learningLevel = '/practice/level';
+  static const String flashcards = '/practice/flashcards';
   static const String wordDetail = '/vocabulary/:wordId';
 
   static String wordDetailPath(String wordId) => '/vocabulary/$wordId';
@@ -60,7 +66,26 @@ final appRouterProvider = Provider<GoRouter>((ref) {
               ),
             ],
           ),
+          StatefulShellBranch(
+            routes: [
+              GoRoute(
+                path: AppRoutes.practice,
+                name: 'practice',
+                builder: (context, state) => const PracticeHomeScreen(),
+              ),
+            ],
+          ),
         ],
+      ),
+      GoRoute(
+        path: AppRoutes.learningLevel,
+        name: 'learningLevel',
+        builder: (context, state) => const LearningLevelScreen(),
+      ),
+      GoRoute(
+        path: AppRoutes.flashcards,
+        name: 'flashcards',
+        builder: (context, state) => const FlashcardSessionScreen(),
       ),
       GoRoute(
         path: AppRoutes.wordDetail,
