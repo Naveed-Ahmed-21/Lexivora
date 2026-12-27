@@ -8,8 +8,10 @@ import '../features/practice/presentation/flashcard_session_screen.dart';
 import '../features/practice/presentation/learning_level_screen.dart';
 import '../features/practice/presentation/matching_session_screen.dart';
 import '../features/practice/presentation/practice_home_screen.dart';
+import '../features/practice/presentation/progress_dashboard_screen.dart';
 import '../features/practice/presentation/quiz_session_screen.dart';
 import '../features/practice/presentation/sentence_completion_screen.dart';
+import '../features/practice/presentation/session_detail_screen.dart';
 import '../features/splash/presentation/splash_screen.dart';
 import '../features/vocabulary/presentation/today_screen.dart';
 import '../features/vocabulary/presentation/vocabulary_list_screen.dart';
@@ -28,6 +30,11 @@ abstract final class AppRoutes {
   static const String quiz = '/practice/quiz';
   static const String matching = '/practice/matching';
   static const String sentenceCompletion = '/practice/sentences';
+  static const String progress = '/practice/progress';
+  static const String sessionDetail = '/practice/progress/session/:attemptId';
+
+  static String sessionDetailPath(String attemptId) =>
+      '/practice/progress/session/$attemptId';
   static const String wordDetail = '/vocabulary/:wordId';
 
   static String wordDetailPath(String wordId) => '/vocabulary/$wordId';
@@ -107,6 +114,18 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         path: AppRoutes.sentenceCompletion,
         name: 'sentenceCompletion',
         builder: (context, state) => const SentenceCompletionScreen(),
+      ),
+      GoRoute(
+        path: AppRoutes.progress,
+        name: 'progress',
+        builder: (context, state) => const ProgressDashboardScreen(),
+      ),
+      GoRoute(
+        path: AppRoutes.sessionDetail,
+        name: 'sessionDetail',
+        builder: (context, state) => SessionDetailScreen(
+          attemptId: state.pathParameters['attemptId'] ?? '',
+        ),
       ),
       GoRoute(
         path: AppRoutes.wordDetail,

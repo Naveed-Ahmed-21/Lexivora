@@ -190,6 +190,37 @@ class PracticeHomeScreen extends ConsumerWidget {
                   const SectionHeader(title: 'Preferences'),
                   const SizedBox(height: AppSpacing.sm),
                   LexivoraCard(
+                    onTap: () => context.push(AppRoutes.progress),
+                    padding: const EdgeInsets.all(AppSpacing.md),
+                    semanticLabel: 'Progress and history. Tap to view completed sessions and stats.',
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                'Progress and history',
+                                style: textTheme.titleSmall,
+                              ),
+                              const SizedBox(height: AppSpacing.xs),
+                              Text(
+                                'Review accuracy, activity, and completed sessions.',
+                                style: textTheme.bodySmall,
+                              ),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(width: AppSpacing.sm),
+                        const Icon(
+                          Icons.chevron_right_rounded,
+                          color: AppColors.textMuted,
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: AppSpacing.sm),
+                  LexivoraCard(
                     onTap: () => context.push(AppRoutes.learningLevel),
                     padding: const EdgeInsets.all(AppSpacing.md),
                     semanticLabel:
