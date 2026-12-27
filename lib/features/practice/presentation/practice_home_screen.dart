@@ -142,6 +142,50 @@ class PracticeHomeScreen extends ConsumerWidget {
                       ],
                     ),
                   ),
+                  const SizedBox(height: AppSpacing.sm),
+                  LexivoraCard(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text('Word matching', style: textTheme.titleMedium),
+                        const SizedBox(height: AppSpacing.xs),
+                        Text(
+                          'Pair each word with its correct definition.',
+                          style: textTheme.bodyMedium,
+                        ),
+                        const SizedBox(height: AppSpacing.md),
+                        LexivoraSecondaryButton(
+                          label: 'Start matching',
+                          icon: Icons.compare_arrows_rounded,
+                          onPressed: () => context.push(AppRoutes.matching),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: AppSpacing.sm),
+                  LexivoraCard(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'Sentence completion',
+                          style: textTheme.titleMedium,
+                        ),
+                        const SizedBox(height: AppSpacing.xs),
+                        Text(
+                          'Fill blanks inside verified example sentences.',
+                          style: textTheme.bodyMedium,
+                        ),
+                        const SizedBox(height: AppSpacing.md),
+                        LexivoraSecondaryButton(
+                          label: 'Start sentences',
+                          icon: Icons.short_text_rounded,
+                          onPressed: () =>
+                              context.push(AppRoutes.sentenceCompletion),
+                        ),
+                      ],
+                    ),
+                  ),
                   const SizedBox(height: AppSpacing.lg),
                   const SectionHeader(title: 'Preferences'),
                   const SizedBox(height: AppSpacing.sm),

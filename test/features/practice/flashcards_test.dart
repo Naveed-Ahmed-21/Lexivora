@@ -320,7 +320,11 @@ void main() {
 
         await tester.tap(find.byTooltip('Back'));
         await tester.pumpAndSettle();
-        await tester.drag(find.byType(ListView).last, const Offset(0, 300));
+        await tester.scrollUntilVisible(
+          find.text('Start flashcards'),
+          -200,
+          scrollable: find.byType(Scrollable).last,
+        );
         await tester.pumpAndSettle();
         await tester.tap(find.text('Start flashcards'));
         await tester.pumpAndSettle();

@@ -6,8 +6,10 @@ import '../core/widgets/state_views.dart';
 import '../features/onboarding/presentation/onboarding_screen.dart';
 import '../features/practice/presentation/flashcard_session_screen.dart';
 import '../features/practice/presentation/learning_level_screen.dart';
+import '../features/practice/presentation/matching_session_screen.dart';
 import '../features/practice/presentation/practice_home_screen.dart';
 import '../features/practice/presentation/quiz_session_screen.dart';
+import '../features/practice/presentation/sentence_completion_screen.dart';
 import '../features/splash/presentation/splash_screen.dart';
 import '../features/vocabulary/presentation/today_screen.dart';
 import '../features/vocabulary/presentation/vocabulary_list_screen.dart';
@@ -24,6 +26,8 @@ abstract final class AppRoutes {
   static const String learningLevel = '/practice/level';
   static const String flashcards = '/practice/flashcards';
   static const String quiz = '/practice/quiz';
+  static const String matching = '/practice/matching';
+  static const String sentenceCompletion = '/practice/sentences';
   static const String wordDetail = '/vocabulary/:wordId';
 
   static String wordDetailPath(String wordId) => '/vocabulary/$wordId';
@@ -93,6 +97,16 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         path: AppRoutes.quiz,
         name: 'quiz',
         builder: (context, state) => const QuizSessionScreen(),
+      ),
+      GoRoute(
+        path: AppRoutes.matching,
+        name: 'matching',
+        builder: (context, state) => const MatchingSessionScreen(),
+      ),
+      GoRoute(
+        path: AppRoutes.sentenceCompletion,
+        name: 'sentenceCompletion',
+        builder: (context, state) => const SentenceCompletionScreen(),
       ),
       GoRoute(
         path: AppRoutes.wordDetail,
