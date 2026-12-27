@@ -8,6 +8,7 @@ class FakePreferencesService implements PreferencesService {
     this.hasCompletedOnboarding = false,
     this.displayName = '',
     this.learningFocusKey = 'everyday',
+    this.learningLevelKey,
   });
 
   @override
@@ -19,8 +20,20 @@ class FakePreferencesService implements PreferencesService {
   @override
   String learningFocusKey;
 
+  @override
+  String? learningLevelKey;
+
+  String? _reviewRecordsJson;
+  String? _corruptReviewRecordsBackupJson;
+  String? _practiceAttemptsJson;
+
   final Map<String, List<String>> _dailyWords = {};
   final Map<String, List<String>> _completedWords = {};
+
+  @override
+  Future<void> saveLearningLevelKey(String levelKey) async {
+    learningLevelKey = levelKey;
+  }
 
   @override
   Future<void> saveOnboarding({
@@ -53,6 +66,31 @@ class FakePreferencesService implements PreferencesService {
     List<String> wordIds,
   ) async {
     _completedWords[dateKey] = List<String>.from(wordIds);
+  }
+
+  @override
+  String? getReviewRecordsJson() => _reviewRecordsJson;
+
+  @override
+  Future<void> saveReviewRecordsJson(String json) async {
+    _reviewRecordsJson = json;
+  }
+
+  @override
+  String? getCorruptReviewRecordsBackupJson() =>
+      _corruptReviewRecordsBackupJson;
+
+  @override
+  Future<void> saveCorruptReviewRecordsBackupJson(String json) async {
+    _corruptReviewRecordsBackupJson = json;
+  }
+
+  @override
+  String? getPracticeAttemptsJson() => _practiceAttemptsJson;
+
+  @override
+  Future<void> savePracticeAttemptsJson(String json) async {
+    _practiceAttemptsJson = json;
   }
 }
 
