@@ -1,4 +1,4 @@
-package com.naveed.wordrise.wordrise
+package com.naveed.lexivora
 
 import io.flutter.embedding.android.FlutterActivity
 
