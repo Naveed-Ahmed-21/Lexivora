@@ -73,8 +73,8 @@ For initial development, a small, clearly labelled local seed dataset may be use
 
 ## 6. Platform services
 
-- Text-to-speech: wrap `FlutterTts` behind a service interface.
-- Speech recognition: wrap `SpeechToText` behind a service interface.
+- Text-to-speech: wrap `FlutterTts` behind `TtsService`. Detect available English voices/locales at runtime for learner-selectable accent preferences (`en-IN`, `en-GB`, `en-US` where available) with graceful fallback *(accent selection planned — Task 04)*.
+- Speech recognition: wrap `SpeechToText` behind a service interface *(planned — Task 04)*.
 - Handle platform capability differences and permissions in services.
 - UI should not directly manage plugin lifecycle details.
 

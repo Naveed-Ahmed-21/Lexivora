@@ -1,6 +1,6 @@
 # Data Model — Lexivora
 
-This is a proposed Firestore model. Confirm fields and security rules before production use.
+This is a proposed Firestore model. Confirm fields and security rules before production use. Local persistence in Tasks 01–02 uses `SharedPreferences` via `PreferencesService`.
 
 ## 1. Collections
 
@@ -22,12 +22,18 @@ vocabulary/{wordId}
   "displayName": "Learner",
   "email": "learner@example.com",
   "preferredLocale": "en",
+  "preferredAccentLocale": null,
+  "learningLevel": "intermediate",
+  "cefrLevel": null,
   "createdAt": "server timestamp",
   "updatedAt": "server timestamp"
 }
 ```
 
-Do not store passwords or authentication tokens in Firestore.
+- `learningLevel`: `beginner`, `intermediate`, or `advanced` (planned — Task 03).
+- `cefrLevel`: proposed future mapping (`A1`–`C2`, nullable until implemented).
+- `preferredAccentLocale`: learner-selected voice locale (e.g., `en-IN`, `en-GB`, `en-US`) when available on device (planned — Task 04). Do not infer from geographic location.
+- Do not store passwords or authentication tokens in Firestore.
 
 ## 3. Vocabulary document
 
@@ -44,12 +50,13 @@ Do not store passwords or authentication tokens in Firestore.
   "synonyms": ["express", "communicate"],
   "antonyms": [],
   "difficulty": "intermediate",
+  "cefrLevel": null,
   "audioUrl": null,
   "isPublished": true
 }
 ```
 
-Content must be reviewed. Empty arrays mean no supplied entries; do not invent antonyms.
+Content must be reviewed. Empty arrays mean no supplied entries; do not invent antonyms. `cefrLevel` (`A1`–`C2`) is a proposed future proficiency tag.
 
 ## 4. Daily session
 
@@ -67,19 +74,21 @@ Content must be reviewed. Empty arrays mean no supplied entries; do not invent a
 
 The production session should contain 10 word IDs. Use a stable date key and define timezone behaviour.
 
-## 5. Word progress
+## 5. Word progress *(Planned — Task 03)*
 
 ```json
 {
   "wordId": "word_001",
   "status": "learning",
   "timesReviewed": 1,
+  "intervalDays": 1,
+  "easeFactor": 2.5,
   "lastReviewedAt": "server timestamp",
-  "nextReviewAt": null
+  "nextReviewAt": "server timestamp"
 }
 ```
 
-Only add a real spaced-repetition schedule after its algorithm is implemented and tested.
+Only activate spaced-repetition scheduling once the algorithm is implemented and unit-tested.
 
 ## 6. Quiz attempt
 

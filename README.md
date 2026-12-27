@@ -2,16 +2,22 @@
 
 **Learn words. Find your voice.**
 
-Lexivora is a mobile English vocabulary and articulation learning app for students, job seekers, and working professionals. It helps learners build vocabulary and speak more confidently through short daily learning sessions.
+Lexivora is a mobile English vocabulary and speaking-practice app for everyone — students, job seekers, working professionals, and general English learners from beginner to advanced levels. It combines daily vocabulary development with pronunciation and speaking practice in short, focused sessions.
 
-## Product goals
+## Implementation status
 
-- Teach 10 useful English words per day.
-- Explain each word with a simple definition, examples, synonyms, and antonyms.
-- Provide spoken pronunciation.
-- Support active recall through flashcards and quizzes.
-- Let learners record and transcribe speaking practice.
-- Track learning progress, streaks, and a 30-day challenge.
+### Implemented (Tasks 01–02)
+- Feature-first Flutter architecture, Riverpod 3, GoRouter, offline bundled Inter v4.1 typography, and Lexivora light design system.
+- Splash screen and 3-step onboarding with local `SharedPreferences` persistence.
+- 2-tab navigation shell (**Today** and **Vocabulary**).
+- Deterministic 10-word daily session drawn from a curated 30-word starter dataset (clearly disclosed as a starter set, not a complete dictionary).
+- Case-insensitive search, Word Detail view (handling absent antonyms honestly), and persistent daily learned toggle.
+- Device TTS playback via `TtsService` (`flutter_tts`) with clear disclosure and safe error handling.
+
+### Planned
+- **Task 03 — Learning & Practice Engine:** adaptive beginner/intermediate/advanced levels, interactive flashcards, multiple-choice quizzes, word-to-meaning matching, sentence completion, spaced-repetition review scheduling, session results, and progress tracking.
+- **Task 04 — Speaking & Pronunciation:** runtime English accent selection (`en-IN`, `en-GB`, `en-US` where device voices are available) with fallback, listening exercises, speech recording, speech-to-text transcription, sentence speaking exercises, and speaking progress history.
+- **Future:** Firebase Auth & Cloud Firestore sync, streaks, 30-day challenge, proposed CEFR A1–C2 mapping, and profile/settings.
 
 ## Technology
 
