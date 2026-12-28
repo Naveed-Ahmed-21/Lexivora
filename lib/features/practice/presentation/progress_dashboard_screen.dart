@@ -18,6 +18,8 @@ import '../application/learning_level_controller.dart';
 import '../application/progress_providers.dart';
 import '../application/quiz_providers.dart';
 import '../application/review_providers.dart';
+import '../../speaking/application/speaking_providers.dart';
+import '../../speaking/domain/speaking_models.dart';
 import '../domain/progress_aggregator.dart';
 import '../domain/quiz_models.dart';
 
@@ -65,6 +67,7 @@ class ProgressDashboardScreen extends ConsumerWidget {
               onRetry: () {
                 ref.invalidate(reviewRecordsProvider);
                 ref.invalidate(quizAttemptsProvider);
+                ref.invalidate(speakingAttemptsProvider);
                 ref.invalidate(progressSnapshotProvider);
               },
             );
@@ -74,6 +77,7 @@ class ProgressDashboardScreen extends ConsumerWidget {
             onRefresh: () async {
               ref.invalidate(reviewRecordsProvider);
               ref.invalidate(quizAttemptsProvider);
+              ref.invalidate(speakingAttemptsProvider);
               await ref.read(progressSnapshotProvider.future);
             },
             child: ListView(
@@ -97,6 +101,22 @@ class ProgressDashboardScreen extends ConsumerWidget {
                 ),
                 const SizedBox(height: AppSpacing.sm),
                 _FlashcardStatsCard(stats: snapshot.flashcardStats),
+                const SizedBox(height: AppSpacing.lg),
+                SectionHeader(
+                  title: 'Speaking practice',
+                  subtitle:
+                      'Transcript match rate is not pronunciation accuracy',
+                  trailing: TextButton(
+                    onPressed: () => context.push(AppRoutes.speakingHistory),
+                    child: const Text('History'),
+                  ),
+                ),
+                const SizedBox(height: AppSpacing.sm),
+                _SpeakingStatsCard(
+                  stats: snapshot.speakingStats,
+                  recent: snapshot.recentSpeakingAttempts,
+                  onOpenHistory: () => context.push(AppRoutes.speakingHistory),
+                ),
                 const SizedBox(height: AppSpacing.lg),
                 const SectionHeader(
                   title: 'Recent 7-day activity',
@@ -303,6 +323,116 @@ class _FlashcardStatsCard extends StatelessWidget {
           const SizedBox(height: AppSpacing.sm),
           Text(
             'A reviewed word is not marked mastered until sustained recall is confirmed over time.',
+            style: textTheme.bodySmall,
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _SpeakingStatsCard extends StatelessWidget {
+  const _SpeakingStatsCard({
+    required this.stats,
+    required this.recent,
+    required this.onOpenHistory,
+  });
+
+  final SpeakingStats stats;
+  final List<SpeakingAttempt> recent;
+  final VoidCallback onOpenHistory;
+
+  @override
+  Widget build(BuildContext context) {
+    final textTheme = Theme.of(context).textTheme;
+    final matchText = stats.transcriptionMatchPercent == null
+        ? '—'
+        : '${stats.transcriptionMatchPercent}%';
+
+    return LexivoraCard(
+      padding: const EdgeInsets.all(AppSpacing.md),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Wrap(
+            spacing: AppSpacing.lg,
+            runSpacing: AppSpacing.sm,
+            children: [
+              _StatPair(
+                label: 'Speaking sessions',
+                value: '${stats.completedSessions}',
+                textTheme: textTheme,
+              ),
+              _StatPair(
+                label: 'Total attempts',
+                value: '${stats.totalAttempts}',
+                textTheme: textTheme,
+              ),
+              _StatPair(
+                label: 'Words practiced',
+                value: '${stats.wordsPracticedCount}',
+                textTheme: textTheme,
+              ),
+              _StatPair(
+                label: 'Match rate',
+                value: matchText,
+                textTheme: textTheme,
+              ),
+            ],
+          ),
+          if (recent.isNotEmpty) ...[
+            const SizedBox(height: AppSpacing.md),
+            const Divider(),
+            const SizedBox(height: AppSpacing.sm),
+            for (final attempt in recent.take(3)) ...[
+              InkWell(
+                onTap: onOpenHistory,
+                borderRadius: AppRadii.controlBorder,
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(vertical: AppSpacing.xs),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              attempt.expectedText,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: textTheme.bodyMedium?.copyWith(
+                                fontWeight: FontWeight.w500,
+                              ),
+                            ),
+                            Text(
+                              '${attempt.exerciseType.label} · ${attempt.statusLabel}',
+                              style: textTheme.bodySmall,
+                            ),
+                          ],
+                        ),
+                      ),
+                      const Icon(
+                        Icons.chevron_right_rounded,
+                        size: 18,
+                        color: AppColors.textMuted,
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          ] else ...[
+            const SizedBox(height: AppSpacing.sm),
+            Text(
+              'Complete a speaking exercise to track words practiced and transcript comparisons.',
+              style: textTheme.bodySmall,
+            ),
+          ],
+          const SizedBox(height: AppSpacing.sm),
+          Text(
+            'Match rate compares speech-to-text output with target words and '
+            'sentences only; open-ended conversations are excluded and it is '
+            'not a pronunciation score.',
             style: textTheme.bodySmall,
           ),
         ],

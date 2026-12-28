@@ -35,6 +35,13 @@ Do not report a command as passed unless it was actually run and its exit status
 - Progress survives app restart and account changes correctly.
 
 ### Speaking
+- Automated tests cover runtime English TTS accent detection (`en-IN`, `en-GB`, `en-US`), deterministic fallback (`preferred` → `en-US` → `en-GB` → `en-IN` → system default), preference persistence, live locale switching without app restart, and disabled unavailable options on compact screens.
+- Automated tests cover text normalization (including edge single-quotes vs contractions), exact vs differing vs empty vs open-ended comparison, `SpeakingAttempt` validation, repository persistence/deduplication/concurrency/corruption safety, `SpeakingSessionController` lifecycle (listening, partial/final, stop with bounded processing timeout, cancel, retry, permission denied, unavailable, timeout, `noSpeech`, TTS mutual exclusion, save failure recovery), progress aggregation separation, and widget flows including `360x640` / `1.3x` text scale.
+- All automated tests use `FakeSpeechRecognitionService` and `FakeTtsService` so no microphone hardware is required.
+- Required platform permissions configured:
+  - Android (`AndroidManifest.xml`): `RECORD_AUDIO`, `INTERNET`, and `<queries>` intent for `android.speech.RecognitionService`.
+  - iOS (`Info.plist`): `NSMicrophoneUsageDescription` and `NSSpeechRecognitionUsageDescription`.
+- **Platform & device limitations:** `speech_to_text` does not support Linux desktop speech recognition, and Android/iOS Bluetooth headset permissions (`BLUETOOTH*`) are not declared yet. **Physical-device microphone testing is currently pending** because no Android phone/SDK or macOS/iOS device is available in this environment.
 - Permission prompt is clear.
 - Start, stop, cancel, and error paths work.
 - Transcript is displayed accurately as returned by the platform.

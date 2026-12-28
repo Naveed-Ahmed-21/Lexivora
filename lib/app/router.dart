@@ -12,6 +12,11 @@ import '../features/practice/presentation/progress_dashboard_screen.dart';
 import '../features/practice/presentation/quiz_session_screen.dart';
 import '../features/practice/presentation/sentence_completion_screen.dart';
 import '../features/practice/presentation/session_detail_screen.dart';
+import '../features/speaking/presentation/accent_selection_screen.dart';
+import '../features/speaking/presentation/speaking_exercise_selection_screen.dart';
+import '../features/speaking/presentation/speaking_history_screen.dart';
+import '../features/speaking/presentation/speaking_home_screen.dart';
+import '../features/speaking/presentation/speaking_session_screen.dart';
 import '../features/splash/presentation/splash_screen.dart';
 import '../features/vocabulary/presentation/today_screen.dart';
 import '../features/vocabulary/presentation/vocabulary_list_screen.dart';
@@ -32,6 +37,14 @@ abstract final class AppRoutes {
   static const String sentenceCompletion = '/practice/sentences';
   static const String progress = '/practice/progress';
   static const String sessionDetail = '/practice/progress/session/:attemptId';
+  static const String speaking = '/speaking';
+  static const String speakingAccent = '/speaking/accent';
+  static const String speakingExercises = '/speaking/exercises/:type';
+  static const String speakingSession = '/speaking/session';
+  static const String speakingHistory = '/speaking/history';
+
+  static String speakingExercisesPath(String typeKey) =>
+      '/speaking/exercises/$typeKey';
 
   static String sessionDetailPath(String attemptId) =>
       '/practice/progress/session/$attemptId';
@@ -119,6 +132,33 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         path: AppRoutes.progress,
         name: 'progress',
         builder: (context, state) => const ProgressDashboardScreen(),
+      ),
+      GoRoute(
+        path: AppRoutes.speaking,
+        name: 'speaking',
+        builder: (context, state) => const SpeakingHomeScreen(),
+      ),
+      GoRoute(
+        path: AppRoutes.speakingAccent,
+        name: 'speakingAccent',
+        builder: (context, state) => const AccentSelectionScreen(),
+      ),
+      GoRoute(
+        path: AppRoutes.speakingExercises,
+        name: 'speakingExercises',
+        builder: (context, state) => SpeakingExerciseSelectionScreen(
+          exerciseTypeKey: state.pathParameters['type'] ?? '',
+        ),
+      ),
+      GoRoute(
+        path: AppRoutes.speakingSession,
+        name: 'speakingSession',
+        builder: (context, state) => const SpeakingSessionScreen(),
+      ),
+      GoRoute(
+        path: AppRoutes.speakingHistory,
+        name: 'speakingHistory',
+        builder: (context, state) => const SpeakingHistoryScreen(),
       ),
       GoRoute(
         path: AppRoutes.sessionDetail,

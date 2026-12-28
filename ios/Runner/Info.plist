@@ -24,6 +24,10 @@
 	<string>????</string>
 	<key>CFBundleVersion</key>
 	<string>$(FLUTTER_BUILD_NUMBER)</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Lexivora uses your microphone so you can practice speaking words, sentences, and everyday prompts.</string>
+	<key>NSSpeechRecognitionUsageDescription</key>
+	<string>Lexivora uses speech recognition to turn your spoken practice into text so you can compare it with the target phrase.</string>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
 	<key>UIApplicationSceneManifest</key>

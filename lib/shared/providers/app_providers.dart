@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/services/preferences_service.dart';
+import '../../core/services/speech_recognition_service.dart';
 import '../../core/services/tts_service.dart';
 
 /// Provides local preferences storage.
@@ -15,7 +16,19 @@ final preferencesServiceProvider = Provider<PreferencesService>((ref) {
 
 /// Provides device text-to-speech playback behind a testable abstraction.
 final ttsServiceProvider = Provider<TtsService>((ref) {
-  final service = FlutterTtsService();
+  final initialLocale = ref
+      .read(preferencesServiceProvider)
+      .preferredAccentLocale;
+  final service = FlutterTtsService(initialPreferredLocale: initialLocale);
+  ref.onDispose(service.dispose);
+  return service;
+});
+
+/// Provides device speech-to-text recognition behind a testable abstraction.
+final speechRecognitionServiceProvider = Provider<SpeechRecognitionService>((
+  ref,
+) {
+  final service = DeviceSpeechRecognitionService();
   ref.onDispose(service.dispose);
   return service;
 });

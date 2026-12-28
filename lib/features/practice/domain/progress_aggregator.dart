@@ -1,4 +1,5 @@
 import '../../../core/utils/date_key.dart';
+import '../../speaking/domain/speaking_models.dart';
 import '../../vocabulary/domain/vocabulary_word.dart';
 import 'quiz_models.dart';
 import 'review_record.dart';
@@ -105,11 +106,16 @@ class ProgressSnapshot {
     required List<DailyActivityCount> recentDailyActivity,
     required List<QuizAttempt> accuracyTrend,
     required List<QuizAttempt> sessionHistory,
+    this.speakingStats = SpeakingStats.empty,
+    List<SpeakingAttempt> recentSpeakingAttempts = const [],
   }) : recentDailyActivity = List<DailyActivityCount>.unmodifiable(
          recentDailyActivity,
        ),
        accuracyTrend = List<QuizAttempt>.unmodifiable(accuracyTrend),
-       sessionHistory = List<QuizAttempt>.unmodifiable(sessionHistory);
+       sessionHistory = List<QuizAttempt>.unmodifiable(sessionHistory),
+       recentSpeakingAttempts = List<SpeakingAttempt>.unmodifiable(
+         recentSpeakingAttempts,
+       );
 
   final int todayLearnedCount;
   final FlashcardStats flashcardStats;
@@ -119,6 +125,12 @@ class ProgressSnapshot {
   final int totalSessions;
   final int totalScoredQuestions;
   final int totalCorrectAnswers;
+
+  /// Speaking practice summary kept strictly separate from quiz accuracy.
+  final SpeakingStats speakingStats;
+
+  /// Up to the 5 most recent completed speaking attempts (newest -> oldest).
+  final List<SpeakingAttempt> recentSpeakingAttempts;
 
   /// Exactly 7 entries ending on today's local calendar day (oldest -> newest).
   final List<DailyActivityCount> recentDailyActivity;
@@ -141,7 +153,8 @@ class ProgressSnapshot {
   bool get hasAnyActivity =>
       todayLearnedCount > 0 ||
       flashcardStats.totalReviews > 0 ||
-      totalSessions > 0;
+      totalSessions > 0 ||
+      speakingStats.totalAttempts > 0;
 }
 
 /// Pure Dart aggregator computing progress strictly from real persisted data.
@@ -157,6 +170,7 @@ class ProgressAggregator {
     required List<QuizAttempt> attempts,
     required int todayLearnedCount,
     required DateTime now,
+    List<SpeakingAttempt> speakingAttempts = const [],
     SpacedRepetitionScheduler scheduler = const SpacedRepetitionScheduler(),
   }) {
     final flashcardStats = _computeFlashcardStats(
@@ -238,9 +252,21 @@ class ProgressAggregator {
         .reversed
         .toList();
 
+    final sortedSpeaking =
+        speakingAttempts.where((attempt) => attempt.completed).toList()
+          ..sort((a, b) => b.timestamp.compareTo(a.timestamp));
+    final uniqueSpeakingById = <String, SpeakingAttempt>{};
+    for (final attempt in sortedSpeaking) {
+      uniqueSpeakingById.putIfAbsent(attempt.attemptId, () => attempt);
+    }
+    final dedupedSpeaking = uniqueSpeakingById.values.toList();
+    final speakingStats = SpeakingStats.fromAttempts(dedupedSpeaking);
+
     return ProgressSnapshot(
       todayLearnedCount: todayLearnedCount < 0 ? 0 : todayLearnedCount,
       flashcardStats: flashcardStats,
+      speakingStats: speakingStats,
+      recentSpeakingAttempts: dedupedSpeaking.take(5).toList(),
       mcqPerformance: ActivityPerformance(
         type: PracticeActivityType.mcq,
         sessionCount: mcqSessions,

@@ -22,3 +22,24 @@ final class SpeechPlaybackFailure extends AppFailure {
 final class NotFoundFailure extends AppFailure {
   const NotFoundFailure(super.message);
 }
+
+/// Specific reason a speech-recognition operation could not complete.
+enum SpeechRecognitionErrorKind {
+  permissionDenied,
+  unavailable,
+  timeout,
+  noSpeech,
+  interrupted,
+  network,
+  unexpected,
+}
+
+/// Failure raised when device speech recognition is unavailable or errors.
+final class SpeechRecognitionFailure extends AppFailure {
+  const SpeechRecognitionFailure(
+    super.message, {
+    this.kind = SpeechRecognitionErrorKind.unexpected,
+  });
+
+  final SpeechRecognitionErrorKind kind;
+}

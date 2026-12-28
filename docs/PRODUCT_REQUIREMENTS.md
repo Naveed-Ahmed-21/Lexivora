@@ -43,14 +43,14 @@ Lexivora helps English learners build practical vocabulary and speaking confiden
 - Clearly disclose when a local starter dataset is used rather than a complete dictionary.
 - Daily selection must be deterministic for a user/date and must not change on app refresh or restart.
 
-### 3.4 Word detail, pronunciation, and accent selection *(Basic TTS implemented; accent selection planned — Task 04)*
+### 3.4 Word detail, pronunciation, and accent selection *(Runtime accent selection implemented locally in Task 05; physical-device voice check pending)*
 - Show word content in a readable hierarchy.
 - Provide a play/stop control using device TTS or a licensed pronunciation audio source.
 - Provide an English pronunciation accent preference setting targeting **Indian (`en-IN`)**, **British (`en-GB`)**, and **American (`en-US`)** English **where device voices are available**.
 - Detect available device voices and locales at runtime.
 - Never display unavailable voices as selectable options.
-- Provide a sensible fallback when a previously selected voice is no longer available.
-- Persist the learner's accent preference locally (and sync when accounts are configured).
+- Provide a deterministic fallback (`preferred` → `en-US` → `en-GB` → `en-IN` → system default) when a previously selected voice is unavailable.
+- Persist the learner's accent preference locally under `preferred_accent_locale` (and apply changes immediately without app restart).
 - Do not assume the learner's accent based on geographical location.
 - Handle missing TTS voices, unsupported locales, and platform errors gracefully.
 - Clearly distinguish synthesized device TTS from human-recorded dictionary audio.
@@ -72,13 +72,16 @@ Lexivora helps English learners build practical vocabulary and speaking confiden
 - Prevent duplicate submission from double taps.
 - Persist session attempts, scores, and timestamps.
 
-### 3.7 Speaking practice *(Planned — Task 04)*
-- Include listening exercises, speech recording, speech-to-text transcription, sentence speaking exercises, and speaking progress history.
-- Request microphone/speech permissions with a clear explanation.
-- Let users start, stop, and cancel recording/listening.
-- Display the transcript returned by the speech-recognition engine accurately.
-- Handle permission denied, no speech, network unavailable, unsupported locale, and service unavailable.
-- Clearly distinguish speech recognition (transcription) from genuine pronunciation assessment. Do not claim phoneme-level accuracy or pronunciation scoring unless a dedicated, validated assessment method is integrated and tested.
+### 3.7 Speaking practice *(Implemented locally in Task 05; physical-device testing pending)*
+- Include word pronunciation practice (reusing the 300-word vocabulary library), sentence speaking (using verified vocabulary example sentences), and 10 curated everyday open-ended conversation prompts.
+- Request microphone/speech permissions with clear recovery states when denied or unavailable.
+- Let users listen via existing device TTS (`TtsService`), start/stop/cancel recognition, view live partial transcripts, retry exercises, and review persisted speaking history.
+- Compare recognized transcripts deterministically after normalizing capitalization, whitespace, quotes, and basic punctuation while preserving meaningful word differences.
+- Never mark open-ended conversation answers incorrect for differing from an optional sample response.
+- Handle permission denied, no speech, timeout, network unavailable, interrupted listening, unsupported platform, and repository failures gracefully.
+- Persist speaking attempts locally via `SharedPreferences` without storing raw microphone audio.
+- Integrate speaking metrics (sessions completed, attempts, words practiced, transcription match rate) into the Progress Dashboard **separately** from quiz accuracy.
+- Clearly distinguish speech recognition (transcription) from genuine pronunciation assessment. Do not claim phoneme-level accuracy, accent accuracy, fluency scores, or pronunciation scoring.
 
 ### 3.8 Progress and streaks *(Daily learned count implemented locally; full history/streaks planned)*
 - Track completed words, spaced-repetition reviews, quiz attempts, speaking sessions, and daily activity.

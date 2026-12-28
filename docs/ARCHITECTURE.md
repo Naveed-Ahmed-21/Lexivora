@@ -73,8 +73,14 @@ For initial development, a small, clearly labelled local seed dataset may be use
 
 ## 6. Platform services
 
-- Text-to-speech: wrap `FlutterTts` behind `TtsService`. Detect available English voices/locales at runtime for learner-selectable accent preferences (`en-IN`, `en-GB`, `en-US` where available) with graceful fallback *(accent selection planned — Task 04)*.
-- Speech recognition: wrap `SpeechToText` behind a service interface *(planned — Task 04)*.
+- Text-to-speech: wrap `FlutterTts` behind `TtsService` (`lib/core/services/tts_service.dart`). Detects available English voices/locales at runtime via `getLanguages`/`getVoices` for learner-selectable accent preferences (`en-IN`, `en-GB`, `en-US` via `EnglishAccent`) with deterministic fallback (`preferred` → `en-US` → `en-GB` → `en-IN` → system default). Changes persist under `preferred_accent_locale` and apply on subsequent `speak()` calls without app restart.
+- Speech recognition: wrap `SpeechToText` (`speech_to_text` v7.5.0) behind `SpeechRecognitionService` (`lib/core/services/speech_recognition_service.dart`), with `DeviceSpeechRecognitionService` handling initialization, permission re-checks, partial/final results, stop/cancel, single-session locking, error mapping, and `MissingPluginException` / `PlatformException` recovery.
+- Speaking feature (`lib/features/speaking/`):
+  - `domain/`: `SpeakingExerciseType`, `SpeakingExercise`, `SpeakingAttempt`, `SpeakingStats`, `TranscriptionComparator`, `SpeakingExerciseGenerator`, `SpeakingRepository`.
+  - `data/`: `kConversationPrompts` (10 curated prompts) and `LocalSpeakingRepository` (FIFO write-serialized `SharedPreferences` persistence under `speaking_attempts_v1`, skipping malformed sibling items, preserving corrupt root JSON without overwrite).
+  - `application/`: `SpeakingSessionController` (Riverpod 3 `Notifier`) managing explicit phases (`initial`, `ready`, `listening`, `processing`, `resultAvailable`, `permissionDenied`, `recognitionUnavailable`, `error`, `completed`), mutual exclusion with `TtsService`, generation guards against stale callbacks, and disposal cleanup.
+  - `presentation/`: Speaking Home, Exercise Selection, Active Session (with Result and Completion views), and Speaking History screens.
+- Progress integration: `ProgressAggregator` accepts `speakingAttempts` and surfaces `SpeakingStats` separately from flashcard reviews and quiz/matching/sentence accuracy.
 - Handle platform capability differences and permissions in services.
 - UI should not directly manage plugin lifecycle details.
 

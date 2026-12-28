@@ -12,6 +12,7 @@ import '../../../core/widgets/lexivora_progress_indicator.dart';
 import '../../../core/widgets/responsive_page.dart';
 import '../../../core/widgets/section_header.dart';
 import '../../../core/widgets/state_views.dart';
+import '../../speaking/application/accent_controller.dart';
 import '../application/learning_level_controller.dart';
 import '../application/review_providers.dart';
 import '../domain/spaced_repetition_scheduler.dart';
@@ -25,6 +26,7 @@ class PracticeHomeScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final summaryAsync = ref.watch(reviewQueueSummaryProvider);
     final levelState = ref.watch(learningLevelProvider);
+    final accentState = ref.watch(accentSelectionProvider).asData?.value;
     final textTheme = Theme.of(context).textTheme;
 
     return Scaffold(
@@ -113,6 +115,28 @@ class PracticeHomeScreen extends ConsumerWidget {
                           onPressed: summary.actionableCount > 0
                               ? () => context.push(AppRoutes.flashcards)
                               : null,
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: AppSpacing.lg),
+                  const SectionHeader(title: 'Speaking'),
+                  const SizedBox(height: AppSpacing.sm),
+                  LexivoraCard(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text('Speaking practice', style: textTheme.titleMedium),
+                        const SizedBox(height: AppSpacing.xs),
+                        Text(
+                          'Practice words, sentences, and everyday prompts aloud with speech-to-text transcripts.',
+                          style: textTheme.bodyMedium,
+                        ),
+                        const SizedBox(height: AppSpacing.md),
+                        LexivoraSecondaryButton(
+                          label: 'Open speaking practice',
+                          icon: Icons.mic_none_rounded,
+                          onPressed: () => context.push(AppRoutes.speaking),
                         ),
                       ],
                     ),
@@ -240,6 +264,41 @@ class PracticeHomeScreen extends ConsumerWidget {
                                 levelState.hasExplicitSelection
                                     ? levelState.level.label
                                     : '${levelState.level.label} (default — tap to choose)',
+                                style: textTheme.bodyMedium?.copyWith(
+                                  color: AppColors.primary,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(width: AppSpacing.sm),
+                        const Icon(
+                          Icons.chevron_right_rounded,
+                          color: AppColors.textMuted,
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: AppSpacing.sm),
+                  LexivoraCard(
+                    onTap: () => context.push(AppRoutes.speakingAccent),
+                    padding: const EdgeInsets.all(AppSpacing.md),
+                    semanticLabel:
+                        'Pronunciation accent: ${accentState?.summaryLabel ?? "Tap to check device voices"}.',
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                'Pronunciation accent',
+                                style: textTheme.titleSmall,
+                              ),
+                              const SizedBox(height: AppSpacing.xs),
+                              Text(
+                                accentState?.summaryLabel ??
+                                    'Tap to check available device voices',
                                 style: textTheme.bodyMedium?.copyWith(
                                   color: AppColors.primary,
                                 ),

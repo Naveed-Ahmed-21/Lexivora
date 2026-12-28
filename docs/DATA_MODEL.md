@@ -32,7 +32,7 @@ vocabulary/{wordId}
 
 - `learningLevel`: `beginner`, `intermediate`, or `advanced` (planned — Task 03).
 - `cefrLevel`: proposed future mapping (`A1`–`C2`, nullable until implemented).
-- `preferredAccentLocale`: learner-selected voice locale (e.g., `en-IN`, `en-GB`, `en-US`) when available on device (planned — Task 04). Do not infer from geographic location.
+- `preferredAccentLocale`: learner-selected voice locale (`en-IN`, `en-GB`, or `en-US`) when available on device; stored locally in `SharedPreferences` under `preferred_accent_locale` (implemented in Task 05). Never inferred from geographic location.
 - Do not store passwords or authentication tokens in Firestore.
 
 ## 3. Vocabulary document
@@ -108,7 +108,32 @@ Only activate spaced-repetition scheduling once the algorithm is implemented and
 }
 ```
 
-## 7. Security requirements
+## 7. Local speaking attempt *(Implemented in Task 05 — `SharedPreferences` key `speaking_attempts_v1`)*
+
+Raw microphone audio is **never** stored. Each persisted entry is validated strictly by `SpeakingAttempt.tryFromMap` (rejecting non-finite counts, empty IDs, conversation entries with boolean match flags, and empty transcripts with boolean match flags). Corrupted root JSON raises `StorageFailure` without overwriting stored data.
+
+```json
+{
+  "attemptId": "sa_word_pronunciation_...",
+  "exerciseId": "speak_word_word_001",
+  "exerciseType": "word_pronunciation",
+  "learningLevel": "intermediate",
+  "expectedText": "articulate",
+  "recognizedText": "articulate",
+  "timestamp": "2026-12-28T10:00:00.000",
+  "transcriptionMatched": true,
+  "completed": true,
+  "sessionId": "ss_word_pronunciation_...",
+  "wordId": "word_001",
+  "retryCount": 0
+}
+```
+
+- `exerciseType`: `word_pronunciation`, `sentence_speaking`, or `conversation`.
+- `transcriptionMatched`: `true` (exact normalized word match), `false` (differs), or `null` (empty speech or open-ended `conversation`).
+- `sessionId`: links attempts completed in the same speaking session so completed sessions and total attempts are counted distinctly.
+
+## 8. Security requirements
 
 - Users can read/update only their own user document and subcollections.
 - Public published vocabulary can be read by signed-in or public users according to product policy.

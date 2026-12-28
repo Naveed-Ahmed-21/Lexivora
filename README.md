@@ -6,17 +6,25 @@ Lexivora is a mobile English vocabulary and speaking-practice app for everyone �
 
 ## Implementation status
 
-### Implemented (Tasks 01–02)
+### Implemented (Tasks 01–05)
 - Feature-first Flutter architecture, Riverpod 3, GoRouter, offline bundled Inter v4.1 typography, and Lexivora light design system.
 - Splash screen and 3-step onboarding with local `SharedPreferences` persistence.
-- 2-tab navigation shell (**Today** and **Vocabulary**).
-- Deterministic 10-word daily session drawn from a curated 30-word starter dataset (clearly disclosed as a starter set, not a complete dictionary).
-- Case-insensitive search, Word Detail view (handling absent antonyms honestly), and persistent daily learned toggle.
+- 3-tab navigation shell (**Today**, **Vocabulary**, and **Practice**).
+- Curated **300-word** offline vocabulary library (**100 Beginner**, **100 Intermediate**, **100 Advanced**) with deterministic 10-word daily sessions, case-insensitive search, Word Detail view, and persistent daily learned toggle.
 - Device TTS playback via `TtsService` (`flutter_tts`) with clear disclosure and safe error handling.
+- Learning & Practice engine: adaptive Beginner/Intermediate/Advanced levels, spaced-repetition flashcards, multiple-choice quizzes, word-to-meaning matching, sentence completion, progress dashboard, and persisted session history.
+- **Speaking & Pronunciation Practice (Task 05):**
+  - `SpeechRecognitionService` abstraction backed by `speech_to_text` (`^7.5.0`, already in `pubspec.yaml`; no new dependencies added), reusing `TtsService` for reference playback.
+  - Speaking Practice Home, Exercise Selection (level filter + single/5-item session), Active Exercise, Honest Transcription Result, Session Completion, and Speaking History screens.
+  - Word Pronunciation (from the 300-word library), Sentence Speaking (from verified examples), and 10 curated Everyday Conversation prompts (open-ended, never marked wrong).
+  - Local `SharedPreferences` persistence (`speaking_attempts_v1`, no raw audio stored) with FIFO write serialization, duplicate ID prevention, and corrupt-data safety.
+  - Progress Dashboard integration reporting speaking sessions, attempts, words practiced, and transcription match rate separately from quiz accuracy.
+  - Android (`RECORD_AUDIO`, `INTERNET`, `RecognitionService` query) and iOS (`NSMicrophoneUsageDescription`, `NSSpeechRecognitionUsageDescription`) permissions declared.
+  - Runtime English TTS accent selection (`en-IN`, `en-GB`, `en-US`) detecting installed device voices, disabling unavailable options, persisting under `preferred_accent_locale`, falling back deterministically (`preferred` → `en-US` → `en-GB` → `en-IN` → system default), and applying changes live without restart.
+  - **Physical-device microphone & voice testing is pending** (no Android phone/SDK or iOS device in this environment).
 
 ### Planned
-- **Task 03 — Learning & Practice Engine:** adaptive beginner/intermediate/advanced levels, interactive flashcards, multiple-choice quizzes, word-to-meaning matching, sentence completion, spaced-repetition review scheduling, session results, and progress tracking.
-- **Task 04 — Speaking & Pronunciation:** runtime English accent selection (`en-IN`, `en-GB`, `en-US` where device voices are available) with fallback, listening exercises, speech recording, speech-to-text transcription, sentence speaking exercises, and speaking progress history.
+- Physical-device Android/iOS microphone, TTS accent voice, and Bluetooth headset smoke testing.
 - **Future:** Firebase Auth & Cloud Firestore sync, streaks, 30-day challenge, proposed CEFR A1–C2 mapping, and profile/settings.
 
 ## Technology

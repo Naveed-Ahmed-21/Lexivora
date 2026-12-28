@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../shared/providers/app_providers.dart';
+import '../../speaking/application/speaking_providers.dart';
 import '../../vocabulary/application/vocabulary_providers.dart';
 import '../domain/progress_aggregator.dart';
 import '../domain/quiz_models.dart';
@@ -12,11 +13,12 @@ final progressAggregatorProvider = Provider<ProgressAggregator>(
 );
 
 /// Computes a live, fully real [ProgressSnapshot] across daily vocabulary,
-/// flashcard reviews, and persisted practice attempts.
+/// flashcard reviews, speaking practice, and persisted practice attempts.
 final progressSnapshotProvider = FutureProvider<ProgressSnapshot>((ref) async {
   final allWords = await ref.watch(allPublishedWordsProvider.future);
   final reviewRecords = await ref.watch(reviewRecordsProvider.future);
   final attempts = await ref.watch(quizAttemptsProvider.future);
+  final speakingAttempts = await ref.watch(speakingAttemptsProvider.future);
   final dailySession = await ref.watch(dailySessionProvider.future);
   final scheduler = ref.watch(spacedRepetitionSchedulerProvider);
   final aggregator = ref.watch(progressAggregatorProvider);
@@ -26,6 +28,7 @@ final progressSnapshotProvider = FutureProvider<ProgressSnapshot>((ref) async {
     allWords: allWords,
     reviewRecords: reviewRecords,
     attempts: attempts,
+    speakingAttempts: speakingAttempts,
     todayLearnedCount: dailySession.completedCount,
     now: now,
     scheduler: scheduler,
