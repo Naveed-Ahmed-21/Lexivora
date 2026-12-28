@@ -1,11 +1,15 @@
 import '../domain/vocabulary_word.dart';
+import 'seed_advanced_words.dart';
+import 'seed_beginner_words.dart';
+import 'seed_intermediate_words.dart';
 
-/// Curated starter vocabulary dataset for local offline use in Task 02.
+/// Curated local vocabulary library for Lexivora (300 practical English words:
+/// 100 Beginner, 100 Intermediate, 100 Advanced) — NOT a complete dictionary.
 ///
-/// This is a small, reviewed starter set of 30 practical English words — NOT a
-/// complete dictionary. Words without a clear, direct antonym intentionally
-/// leave `antonyms` empty rather than inventing entries.
-const List<VocabularyWord> kStarterVocabularyWords = [
+/// The original 30 starter IDs (`word_001`–`word_030`) are preserved verbatim
+/// for compatibility with saved user progress. Words without a clear, direct
+/// antonym intentionally leave `antonyms` empty rather than inventing entries.
+const List<VocabularyWord> _kCoreStarterWords = [
   VocabularyWord(
     id: 'word_001',
     word: 'articulate',
@@ -457,4 +461,13 @@ const List<VocabularyWord> kStarterVocabularyWords = [
     antonyms: ['inconsistent', 'erratic'],
     difficulty: WordDifficulty.beginner,
   ),
+];
+
+/// Complete curated 300-word offline vocabulary library combining the original
+/// 30 starter words (`word_001`–`word_030`) with 270 level-balanced additions.
+const List<VocabularyWord> kStarterVocabularyWords = [
+  ..._kCoreStarterWords,
+  ...kAdditionalBeginnerWords,
+  ...kAdditionalIntermediateWords,
+  ...kAdditionalAdvancedWords,
 ];

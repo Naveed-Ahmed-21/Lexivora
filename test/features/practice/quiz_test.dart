@@ -697,12 +697,14 @@ void main() {
         await tester.pump(AppMotion.splashDelay);
         await tester.pumpAndSettle();
 
-        // Filter Vocabulary search down to a single word.
+        // Filter Vocabulary search down to fewer than 4 words (not enough for an MCQ quiz).
         await tester.tap(find.text('Vocabulary'));
         await tester.pumpAndSettle();
         await tester.enterText(find.byType(TextField), 'nuance');
         await tester.pumpAndSettle();
-        expect(find.byType(WordCard), findsOneWidget);
+        final filteredCount = find.byType(WordCard).evaluate().length;
+        expect(filteredCount, greaterThan(0));
+        expect(filteredCount, lessThan(4));
 
         // Navigate to Practice -> Start quiz; must use full published dataset.
         await tester.tap(find.text('Practice'));

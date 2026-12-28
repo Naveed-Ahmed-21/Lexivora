@@ -9,6 +9,7 @@ import 'package:lexivora/core/errors/app_failure.dart';
 import 'package:lexivora/features/practice/application/flashcard_session_controller.dart';
 import 'package:lexivora/features/practice/application/review_providers.dart';
 import 'package:lexivora/features/practice/domain/review_record.dart';
+import 'package:lexivora/features/vocabulary/data/local_vocabulary_seed.dart';
 import 'package:lexivora/features/vocabulary/domain/vocabulary_word.dart';
 import 'package:lexivora/shared/providers/app_providers.dart';
 
@@ -162,7 +163,10 @@ void main() {
       await tester.tap(find.text('Practice'));
       await tester.pumpAndSettle();
 
-      expect(find.text('30'), findsOneWidget); // real starter new word count
+      expect(
+        find.text('${kStarterVocabularyWords.length}'),
+        findsOneWidget,
+      ); // real catalog new word count
 
       await tester.scrollUntilVisible(
         find.text('Learning level'),
@@ -253,7 +257,9 @@ void main() {
         await tester.pumpAndSettle();
         expect(find.text('Practice'), findsWidgets);
         expect(
-          find.text('2 of 30 words reviewed at least once'),
+          find.text(
+            '2 of ${kStarterVocabularyWords.length} words reviewed at least once',
+          ),
           findsOneWidget,
         );
       },
