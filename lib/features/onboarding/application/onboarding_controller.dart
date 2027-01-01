@@ -61,6 +61,27 @@ class OnboardingController extends Notifier<OnboardingState> {
     return true;
   }
 
+  /// Persists an updated display name from Profile while keeping onboarding
+  /// completion and learning focus intact. Returns an error message when
+  /// invalid, or `null` on success.
+  Future<String?> updateProfileDisplayName(String rawName) async {
+    final trimmed = rawName.trim();
+    if (trimmed.isNotEmpty && trimmed.length < 2) {
+      return 'Enter at least 2 characters, or leave blank.';
+    }
+    if (trimmed.length > 60) {
+      return 'Display name must be 60 characters or fewer.';
+    }
+
+    final prefs = ref.read(preferencesServiceProvider);
+    await prefs.saveOnboarding(
+      displayName: trimmed,
+      learningFocusKey: state.focus.name,
+    );
+    state = state.copyWith(displayName: trimmed, clearNameError: true);
+    return null;
+  }
+
   void reset() {
     state = const OnboardingState();
   }

@@ -1,11 +1,11 @@
 {
-    "name": "Lexivora",
-    "short_name": "Lexivora",
+    "name": "Articulation",
+    "short_name": "Articulation",
     "start_url": ".",
     "display": "standalone",
     "background_color": "#0175C2",
     "theme_color": "#0175C2",
-    "description": "A new Flutter project.",
+    "description": "English Vocabulary & Speaking Practice",
     "orientation": "portrait-primary",
     "prefer_related_applications": false,
     "icons": [

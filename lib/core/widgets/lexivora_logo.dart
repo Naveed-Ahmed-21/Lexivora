@@ -1,75 +1,62 @@
 import 'package:flutter/material.dart';
 
-import '../../app/theme/app_colors.dart';
-
-/// Minimal geometric Lexivora brand mark.
-///
-/// Represents an open dictionary leaf and a clean voice notch in flat brand
-/// ink with no gradients or decorative effects.
+/// Approved Articulation brand mark (forest-green A, open book, and subtle
+/// champagne-beige sound waves) rendered from bundled high-resolution artwork.
 class LexivoraMark extends StatelessWidget {
   const LexivoraMark({
     super.key,
     this.size = 48,
-    this.backgroundColor = AppColors.primary,
-    this.foregroundColor = AppColors.surface,
+    this.backgroundColor,
+    this.foregroundColor,
   });
 
   final double size;
-  final Color backgroundColor;
-  final Color foregroundColor;
+
+  /// Retained for API compatibility with existing callers. When omitted, the
+  /// transparent mark sits directly on the surrounding surface.
+  final Color? backgroundColor;
+
+  /// Retained for API compatibility with existing callers.
+  final Color? foregroundColor;
+
+  static const String assetPath = 'assets/branding/articulation_logo.png';
 
   @override
   Widget build(BuildContext context) {
+    final image = Image.asset(
+      assetPath,
+      width: backgroundColor == null ? size : size * 0.82,
+      height: backgroundColor == null ? size : size * 0.82,
+      fit: BoxFit.contain,
+      filterQuality: FilterQuality.high,
+      excludeFromSemantics: true,
+    );
+
+    if (backgroundColor == null) {
+      return Semantics(
+        label: 'Articulation logo',
+        image: true,
+        child: SizedBox(
+          width: size,
+          height: size,
+          child: Center(child: image),
+        ),
+      );
+    }
+
     return Semantics(
-      label: 'Lexivora logo',
+      label: 'Articulation logo',
       image: true,
       child: Container(
         width: size,
         height: size,
         decoration: BoxDecoration(
           color: backgroundColor,
-          borderRadius: BorderRadius.circular(size * 0.28),
+          borderRadius: BorderRadius.circular(size * 0.24),
         ),
-        child: CustomPaint(
-          painter: _LexivoraGlyphPainter(color: foregroundColor),
-        ),
+        alignment: Alignment.center,
+        child: image,
       ),
     );
-  }
-}
-
-class _LexivoraGlyphPainter extends CustomPainter {
-  const _LexivoraGlyphPainter({required this.color});
-
-  final Color color;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final stroke = Paint()
-      ..color = color
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = size.width * 0.095
-      ..strokeCap = StrokeCap.round
-      ..strokeJoin = StrokeJoin.round;
-
-    final path = Path()
-      // Stylized upright "L" forming the spine and baseline of an open book.
-      ..moveTo(size.width * 0.34, size.height * 0.27)
-      ..lineTo(size.width * 0.34, size.height * 0.72)
-      ..lineTo(size.width * 0.68, size.height * 0.72);
-    canvas.drawPath(path, stroke);
-
-    // Subtle accent dot representing spoken voice / phonetic stress.
-    final dotPaint = Paint()..color = AppColors.accent;
-    canvas.drawCircle(
-      Offset(size.width * 0.65, size.height * 0.34),
-      size.width * 0.075,
-      dotPaint,
-    );
-  }
-
-  @override
-  bool shouldRepaint(covariant _LexivoraGlyphPainter oldDelegate) {
-    return oldDelegate.color != color;
   }
 }

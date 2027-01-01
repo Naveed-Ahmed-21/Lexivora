@@ -17,9 +17,11 @@ import '../../../core/widgets/state_views.dart';
 import '../../../shared/providers/app_providers.dart';
 import '../../practice/application/learning_level_controller.dart';
 import '../../vocabulary/application/vocabulary_providers.dart';
+import '../../vocabulary/presentation/widgets/pronunciation_display.dart';
 import '../application/speaking_providers.dart';
 import '../application/speaking_session_controller.dart';
 import '../domain/speaking_models.dart';
+import '../domain/structured_speaking_mode.dart';
 import 'widgets/speaking_completion_view.dart';
 import 'widgets/speaking_listening_indicator.dart';
 import 'widgets/speaking_result_view.dart';
@@ -35,26 +37,44 @@ class SpeakingSessionScreen extends ConsumerStatefulWidget {
       _SpeakingSessionScreenState();
 }
 
-class _SpeakingSessionScreenState extends ConsumerState<SpeakingSessionScreen> {
+class _SpeakingSessionScreenState extends ConsumerState<SpeakingSessionScreen>
+    with WidgetsBindingObserver {
   bool _showSampleResponse = false;
   bool _isRestartingSession = false;
   late final SpeechRecognitionService _speechService;
   late final TtsService _ttsService;
+  late final SpeakingSessionController _sessionController;
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _speechService = ref.read(speechRecognitionServiceProvider);
     _ttsService = ref.read(ttsServiceProvider);
+    _sessionController = ref.read(speakingSessionProvider.notifier);
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.paused ||
+        state == AppLifecycleState.detached ||
+        state == AppLifecycleState.hidden) {
+      // Ensure backgrounding or screen lock cleanly releases the microphone
+      // and stops active TTS so resuming never hits a wedged recognizer.
+      unawaited(
+        ref.read(speakingSessionProvider.notifier).cleanupActiveMedia(),
+      );
+    }
   }
 
   @override
   void dispose() {
-    // Best-effort cleanup using cached service references so leaving the
-    // screen never leaves the microphone or TTS active, and never touches ref
-    // after widget unmount.
+    WidgetsBinding.instance.removeObserver(this);
+    // Best-effort cleanup using cached references so leaving the screen never
+    // leaves the microphone or TTS active, clears active playback state on a
+    // microtask, and never touches ref after widget unmount.
     unawaited(_speechService.cancelListening());
-    unawaited(_ttsService.stop());
+    _sessionController.handleScreenDisposed(_ttsService);
     super.dispose();
   }
 
@@ -71,8 +91,26 @@ class _SpeakingSessionScreenState extends ConsumerState<SpeakingSessionScreen> {
     setState(() => _isRestartingSession = true);
 
     try {
-      final type = ref.read(speakingSessionProvider).exerciseType;
+      final sessionState = ref.read(speakingSessionProvider);
       final level = ref.read(learningLevelProvider).level;
+      final structuredMode = sessionState.structuredMode;
+      if (structuredMode != null) {
+        if (!mounted) return;
+        setState(() => _showSampleResponse = false);
+        await ref
+            .read(speakingSessionProvider.notifier)
+            .startStructuredSession(
+              mode: structuredMode,
+              preferredLevel: level,
+              maxCount:
+                  structuredMode == StructuredSpeakingMode.oneMinuteSpeaking
+                  ? 1
+                  : 5,
+            );
+        return;
+      }
+
+      final type = sessionState.exerciseType;
       final words = await ref.read(allPublishedWordsProvider.future);
       if (!mounted) return;
 
@@ -112,7 +150,7 @@ class _SpeakingSessionScreenState extends ConsumerState<SpeakingSessionScreen> {
           tooltip: 'Back',
           icon: const Icon(Icons.arrow_back_rounded),
         ),
-        title: Text(state.exerciseType.label),
+        title: Text(state.structuredMode?.label ?? state.exerciseType.label),
       ),
       body: ResponsivePage(
         safeTop: false,
@@ -283,34 +321,32 @@ class _SpeakingSessionScreenState extends ConsumerState<SpeakingSessionScreen> {
               if (isWord) ...[
                 Text(exercise.targetText, style: textTheme.displaySmall),
                 const SizedBox(height: AppSpacing.xs),
-                Wrap(
-                  spacing: AppSpacing.sm,
-                  runSpacing: AppSpacing.xs,
-                  children: [
-                    if (exercise.phonetic != null &&
-                        exercise.phonetic!.trim().isNotEmpty)
-                      Text(
-                        exercise.phonetic!,
-                        style: textTheme.bodyMedium?.copyWith(
-                          color: AppColors.primary,
-                          fontWeight: FontWeight.w500,
-                        ),
-                      ),
-                    if (exercise.partOfSpeech != null &&
-                        exercise.partOfSpeech!.trim().isNotEmpty)
-                      Text(
-                        exercise.partOfSpeech!,
-                        style: textTheme.bodySmall?.copyWith(
-                          color: AppColors.textMuted,
-                        ),
-                      ),
-                  ],
+                PronunciationDisplay(
+                  learnerFriendly: exercise.phonetic,
+                  showMissingFallback: true,
                 ),
+                if (exercise.partOfSpeech != null &&
+                    exercise.partOfSpeech!.trim().isNotEmpty) ...[
+                  const SizedBox(height: AppSpacing.xs),
+                  Text(
+                    exercise.partOfSpeech!,
+                    style: textTheme.bodySmall?.copyWith(
+                      color: AppColors.textMuted,
+                    ),
+                  ),
+                ],
                 if (exercise.meaning != null &&
                     exercise.meaning!.trim().isNotEmpty) ...[
                   const SizedBox(height: AppSpacing.md),
                   Text(exercise.meaning!, style: textTheme.bodyLarge),
                 ],
+                const SizedBox(height: AppSpacing.sm),
+                Text(
+                  exercise.instruction,
+                  style: textTheme.bodySmall?.copyWith(
+                    color: AppColors.textSecondary,
+                  ),
+                ),
                 if (exercise.exampleSentence != null &&
                     exercise.exampleSentence!.trim().isNotEmpty) ...[
                   const SizedBox(height: AppSpacing.md),
@@ -327,10 +363,57 @@ class _SpeakingSessionScreenState extends ConsumerState<SpeakingSessionScreen> {
                 ],
               ] else if (isConversation) ...[
                 Text(exercise.title, style: textTheme.labelMedium),
+                if (exercise.scenario != null &&
+                    exercise.scenario!.trim().isNotEmpty) ...[
+                  const SizedBox(height: AppSpacing.xxs),
+                  Text(
+                    exercise.scenario!,
+                    style: textTheme.bodySmall?.copyWith(
+                      color: AppColors.primary,
+                    ),
+                  ),
+                ],
                 const SizedBox(height: AppSpacing.xs),
                 Text(exercise.targetText, style: textTheme.titleLarge),
                 const SizedBox(height: AppSpacing.sm),
                 Text(exercise.instruction, style: textTheme.bodyMedium),
+                if (exercise.talkingPoints.isNotEmpty) ...[
+                  const SizedBox(height: AppSpacing.md),
+                  Text(
+                    exercise.structuredMode ==
+                            StructuredSpeakingMode.interviewPractice
+                        ? 'Suggested talking points'
+                        : exercise.structuredMode ==
+                              StructuredSpeakingMode.oneMinuteSpeaking
+                        ? 'Topic guide'
+                        : 'Helpful phrases',
+                    style: textTheme.labelSmall?.copyWith(
+                      color: AppColors.textMuted,
+                    ),
+                  ),
+                  const SizedBox(height: AppSpacing.xs),
+                  for (final point in exercise.talkingPoints)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: AppSpacing.xxs),
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const Padding(
+                            padding: EdgeInsets.only(top: 3),
+                            child: Icon(
+                              Icons.circle,
+                              size: 5,
+                              color: AppColors.primary,
+                            ),
+                          ),
+                          const SizedBox(width: AppSpacing.xs),
+                          Expanded(
+                            child: Text(point, style: textTheme.bodySmall),
+                          ),
+                        ],
+                      ),
+                    ),
+                ],
                 if (exercise.sampleResponse != null &&
                     exercise.sampleResponse!.trim().isNotEmpty) ...[
                   const SizedBox(height: AppSpacing.md),
@@ -371,28 +454,73 @@ class _SpeakingSessionScreenState extends ConsumerState<SpeakingSessionScreen> {
                 const SizedBox(height: AppSpacing.xs),
                 Text(exercise.targetText, style: textTheme.titleLarge),
                 const SizedBox(height: AppSpacing.sm),
+                if (exercise.title.trim().isNotEmpty) ...[
+                  Text(
+                    'Target word: ${exercise.title}',
+                    style: textTheme.labelMedium?.copyWith(
+                      color: AppColors.primary,
+                    ),
+                  ),
+                  const SizedBox(height: AppSpacing.xxs),
+                  PronunciationDisplay(
+                    learnerFriendly: exercise.phonetic,
+                    compact: true,
+                    showMissingFallback: true,
+                  ),
+                  const SizedBox(height: AppSpacing.sm),
+                ],
                 Text(exercise.instruction, style: textTheme.bodyMedium),
               ],
               const SizedBox(height: AppSpacing.md),
-              OutlinedButton.icon(
-                onPressed: state.isBusyListening
-                    ? null
-                    : controller.toggleReferenceTts,
-                icon: Icon(
-                  state.isTtsPlaying
-                      ? Icons.stop_rounded
-                      : Icons.volume_up_outlined,
-                  size: 20,
-                ),
-                label: Text(
-                  state.isTtsPlaying
-                      ? 'Stop speech'
-                      : isConversation
-                      ? 'Listen to sample'
-                      : 'Listen (device TTS)',
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                ),
+              Wrap(
+                spacing: AppSpacing.sm,
+                runSpacing: AppSpacing.xs,
+                children: [
+                  _SpeakingAudioButton(
+                    isPlaying: isWord
+                        ? state.isTargetWordTtsPlaying
+                        : state.isSentenceTtsPlaying,
+                    idleLabel: isConversation
+                        ? 'Listen to sample'
+                        : 'Listen (device TTS)',
+                    stopLabel: 'Stop speech',
+                    idleSemanticLabel: isConversation
+                        ? 'Listen to sample response'
+                        : isWord
+                        ? 'Listen to ${exercise.targetText}'
+                        : 'Listen to sentence',
+                    stopSemanticLabel: isConversation
+                        ? 'Stop sample audio'
+                        : isWord
+                        ? 'Stop pronunciation for ${exercise.targetText}'
+                        : 'Stop sentence audio',
+                    onPressed: state.isBusyListening
+                        ? null
+                        : () => controller.toggleReferenceTts(
+                            source: isWord
+                                ? SpeakingPlaybackSource.targetWord
+                                : SpeakingPlaybackSource.sentence,
+                          ),
+                  ),
+                  if (!isWord &&
+                      !isConversation &&
+                      exercise.title.trim().isNotEmpty)
+                    _SpeakingAudioButton(
+                      isPlaying: state.isTargetWordTtsPlaying,
+                      idleLabel: 'Listen to “${exercise.title}”',
+                      stopLabel: 'Stop “${exercise.title}”',
+                      idleSemanticLabel:
+                          'Listen to target word ${exercise.title}',
+                      stopSemanticLabel:
+                          'Stop pronunciation for ${exercise.title}',
+                      onPressed: state.isBusyListening
+                          ? null
+                          : () => controller.toggleReferenceTts(
+                              source: SpeakingPlaybackSource.targetWord,
+                              overrideText: exercise.title,
+                            ),
+                    ),
+                ],
               ),
               if (state.ttsErrorMessage != null) ...[
                 const SizedBox(height: AppSpacing.xs),
@@ -410,6 +538,10 @@ class _SpeakingSessionScreenState extends ConsumerState<SpeakingSessionScreen> {
           ),
         ),
         const SizedBox(height: AppSpacing.lg),
+        if (state.isTimedOneMinuteExercise && state.isBusyListening) ...[
+          _OneMinuteTargetTimerCard(state: state),
+          const SizedBox(height: AppSpacing.md),
+        ],
         if (state.isBusyListening) ...[
           Center(
             child: SpeakingListeningIndicator(
@@ -467,6 +599,13 @@ class _SpeakingSessionScreenState extends ConsumerState<SpeakingSessionScreen> {
             icon: Icons.mic_none_rounded,
             onPressed: controller.startListening,
           ),
+          if (isConversation) ...[
+            const SizedBox(height: AppSpacing.sm),
+            _TypedResponsePanel(
+              key: ValueKey('typed_${exercise.id}'),
+              onSubmit: controller.submitTypedResponse,
+            ),
+          ],
           const SizedBox(height: AppSpacing.sm),
           Text(
             'Speech-to-text compares your recognized words against the prompt. '
@@ -476,6 +615,146 @@ class _SpeakingSessionScreenState extends ConsumerState<SpeakingSessionScreen> {
           ),
         ],
       ],
+    );
+  }
+}
+
+class _TypedResponsePanel extends StatefulWidget {
+  const _TypedResponsePanel({super.key, required this.onSubmit});
+
+  final ValueChanged<String> onSubmit;
+
+  @override
+  State<_TypedResponsePanel> createState() => _TypedResponsePanelState();
+}
+
+class _TypedResponsePanelState extends State<_TypedResponsePanel> {
+  final _controller = TextEditingController();
+  bool _expanded = false;
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  void _submit() {
+    final text = _controller.text.trim();
+    if (text.isEmpty) return;
+    FocusScope.of(context).unfocus();
+    widget.onSubmit(text);
+    _controller.clear();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final textTheme = Theme.of(context).textTheme;
+    if (!_expanded) {
+      return LexivoraSecondaryButton(
+        label: 'Type response instead',
+        icon: Icons.keyboard_outlined,
+        onPressed: () => setState(() => _expanded = true),
+      );
+    }
+
+    return LexivoraCard(
+      padding: const EdgeInsets.all(AppSpacing.md),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text('Type your response', style: textTheme.titleSmall),
+              ),
+              IconButton(
+                tooltip: 'Close typed response',
+                icon: const Icon(Icons.close_rounded, size: 18),
+                onPressed: () => setState(() => _expanded = false),
+              ),
+            ],
+          ),
+          TextField(
+            controller: _controller,
+            minLines: 2,
+            maxLines: 5,
+            textCapitalization: TextCapitalization.sentences,
+            onChanged: (_) => setState(() {}),
+            decoration: const InputDecoration(
+              hintText: 'Write your reply in your own words…',
+            ),
+          ),
+          const SizedBox(height: AppSpacing.sm),
+          LexivoraSecondaryButton(
+            label: 'Submit response',
+            icon: Icons.check_rounded,
+            onPressed: _controller.text.trim().isEmpty ? null : _submit,
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _OneMinuteTargetTimerCard extends StatelessWidget {
+  const _OneMinuteTargetTimerCard({required this.state});
+
+  final SpeakingSessionState state;
+
+  @override
+  Widget build(BuildContext context) {
+    final textTheme = Theme.of(context).textTheme;
+    final target = state.activeTargetDurationSeconds ?? 60;
+    final elapsed = state.elapsedListeningSeconds;
+    final remaining = state.remainingTargetSeconds ?? target;
+    final reached = state.targetReached;
+    final ratio = target <= 0 ? 0.0 : (elapsed / target).clamp(0.0, 1.0);
+
+    return LexivoraCard(
+      backgroundColor: reached ? AppColors.primaryTint : AppColors.surface,
+      borderColor: reached ? AppColors.primary : AppColors.border,
+      padding: const EdgeInsets.all(AppSpacing.md),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Wrap(
+            alignment: WrapAlignment.spaceBetween,
+            spacing: AppSpacing.md,
+            runSpacing: AppSpacing.xxs,
+            children: [
+              Text(
+                reached ? 'Target reached' : '60-second target',
+                style: textTheme.titleSmall?.copyWith(
+                  color: reached ? AppColors.primary : AppColors.textPrimary,
+                ),
+              ),
+              Text(
+                reached ? '${elapsed}s elapsed' : '${remaining}s left',
+                style: textTheme.titleSmall?.copyWith(
+                  color: AppColors.primary,
+                  fontFeatures: const [FontFeature.tabularFigures()],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: AppSpacing.xs),
+          LexivoraProgressBar(
+            value: ratio,
+            height: 6,
+            fillColor: AppColors.primary,
+            semanticLabel: reached
+                ? '60-second listening target reached'
+                : '$remaining seconds remaining of $target-second target',
+          ),
+          const SizedBox(height: AppSpacing.xs),
+          Text(
+            reached
+                ? 'Target active listening time reached. Tap Stop listening when you finish speaking.'
+                : 'Tracks active listening time (not continuous speech detection). You can stop early anytime.',
+            style: textTheme.bodySmall,
+          ),
+        ],
+      ),
     );
   }
 }
@@ -534,6 +813,51 @@ class _StatusRecoveryCard extends StatelessWidget {
           const SizedBox(height: AppSpacing.sm),
           LexivoraSecondaryButton(label: 'Go back', onPressed: onSecondary),
         ],
+      ),
+    );
+  }
+}
+
+class _SpeakingAudioButton extends StatelessWidget {
+  const _SpeakingAudioButton({
+    required this.isPlaying,
+    required this.idleLabel,
+    required this.stopLabel,
+    required this.idleSemanticLabel,
+    required this.stopSemanticLabel,
+    required this.onPressed,
+  });
+
+  final bool isPlaying;
+  final String idleLabel;
+  final String stopLabel;
+  final String idleSemanticLabel;
+  final String stopSemanticLabel;
+  final VoidCallback? onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      button: true,
+      label: isPlaying ? stopSemanticLabel : idleSemanticLabel,
+      child: OutlinedButton.icon(
+        onPressed: onPressed,
+        style: isPlaying
+            ? OutlinedButton.styleFrom(
+                backgroundColor: AppColors.primary,
+                foregroundColor: AppColors.surface,
+                side: const BorderSide(color: AppColors.primary),
+              )
+            : null,
+        icon: Icon(
+          isPlaying ? Icons.stop_rounded : Icons.volume_up_outlined,
+          size: 20,
+        ),
+        label: Text(
+          isPlaying ? stopLabel : idleLabel,
+          maxLines: 2,
+          overflow: TextOverflow.ellipsis,
+        ),
       ),
     );
   }

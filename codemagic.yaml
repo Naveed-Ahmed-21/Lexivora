@@ -1,0 +1,90 @@
+# Codemagic cloud macOS CI configuration for Articulation (com.naveed.lexivora)
+#
+# IMPORTANT:
+# - Never commit certificates (.p12), provisioning profiles (.mobileprovision),
+#   App Store Connect API keys (.p8), or GoogleService-Info.plist to Git.
+# - `ios-unsigned-archive` produces an UNSIGNED .app archive for compile
+#   verification only (NOT installable on physical iPhones).
+# - `ios-signed-release` produces a signed .ipa ONLY after you configure Apple
+#   Developer signing credentials inside Codemagic Team Settings / Integrations.
+
+workflows:
+  ios-unsigned-archive:
+    name: Articulation — iOS Unsigned Release Build (Verification Only)
+    instance_type: mac_mini_m2
+    max_build_duration: 60
+    environment:
+      flutter: stable
+      xcode: latest
+      cocoapods: default
+      vars:
+        BUNDLE_ID: "com.naveed.lexivora"
+        AI_ENABLED: "true"
+        LEXIVORA_AI_WORKER_URL: "https://lexivora-ai-backend.lexivora-ai.workers.dev"
+    scripts:
+      - name: Get Flutter packages
+        script: flutter pub get
+      - name: Run static analysis and tests
+        script: |
+          flutter analyze
+          flutter test
+      - name: Build unsigned iOS release bundle
+        script: |
+          flutter build ios --release --no-codesign \
+            --dart-define=AI_ENABLED=$AI_ENABLED \
+            --dart-define=LEXIVORA_AI_WORKER_URL=$LEXIVORA_AI_WORKER_URL
+      - name: Package unsigned .app archive (NOT installable)
+        script: |
+          mkdir -p build/ios/unsigned
+          cp -r build/ios/iphoneos/Runner.app build/ios/unsigned/Runner.app
+          cd build/ios/unsigned
+          zip -r ../Articulation-unsigned.app.zip Runner.app
+    artifacts:
+      - build/ios/unsigned/Articulation-unsigned.app.zip
+
+  ios-signed-release:
+    name: Articulation — iOS Signed Release IPA
+    instance_type: mac_mini_m2
+    max_build_duration: 60
+    # Configure these in Codemagic UI (encrypted; never committed):
+    # - Group `ios_firebase`: GOOGLE_SERVICE_INFO_PLIST_BASE64 (optional; needed for Firebase Auth/Firestore on iOS)
+    # - App Store Connect integration (for automatic signing) OR manual distribution_type credentials:
+    #   app_store | ad_hoc | development | enterprise
+    environment:
+      ios_signing:
+        distribution_type: app_store # Change to ad_hoc for registered test iPhones
+        bundle_identifier: com.naveed.lexivora
+      flutter: stable
+      xcode: latest
+      cocoapods: default
+      vars:
+        BUNDLE_ID: "com.naveed.lexivora"
+        AI_ENABLED: "true"
+        LEXIVORA_AI_WORKER_URL: "https://lexivora-ai-backend.lexivora-ai.workers.dev"
+    scripts:
+      - name: Decode optional GoogleService-Info.plist
+        script: |
+          if [ -n "${GOOGLE_SERVICE_INFO_PLIST_BASE64:-}" ]; then
+            echo "$GOOGLE_SERVICE_INFO_PLIST_BASE64" | base64 --decode > ios/Runner/GoogleService-Info.plist
+          else
+            echo "No GOOGLE_SERVICE_INFO_PLIST_BASE64 set; building guest-mode-compatible iOS binary."
+          fi
+      - name: Get Flutter packages
+        script: flutter pub get
+      - name: Set up code signing on Xcode project
+        script: xcode-project use-profiles
+      - name: Run static analysis and tests
+        script: |
+          flutter analyze
+          flutter test
+      - name: Build signed IPA
+        script: |
+          flutter build ipa --release \
+            --dart-define=AI_ENABLED=$AI_ENABLED \
+            --dart-define=LEXIVORA_AI_WORKER_URL=$LEXIVORA_AI_WORKER_URL \
+            --export-options-plist=/Users/builder/export_options.plist
+    artifacts:
+      - build/ios/ipa/*.ipa
+      - /tmp/xcodebuild_logs/*.log
+      - flutter_drive.log
+

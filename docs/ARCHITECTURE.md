@@ -67,17 +67,22 @@ Use GoRouter. Keep route definitions centralized. Add redirects only when authen
 
 ## 5. Backend
 
-Firebase Auth handles identity. Firestore stores user-owned learning data and curated vocabulary content. Repositories isolate Firestore queries and serialization.
+Firebase Spark (`firebase_core`, `firebase_auth`, `cloud_firestore`) handles optional email/password authentication and cloud synchronization. **Firebase Cloud Functions are intentionally not used** because they require the paid Blaze billing plan. Guest mode remains 100% functional offline without registration, and missing Firebase configuration files degrade gracefully via `FirebaseInitializer` and `GuestOnlyAuthRepository` (see `docs/FIREBASE_AND_BACKEND_SETUP.md`).
 
-For initial development, a small, clearly labelled local seed dataset may be used to unblock UI and tests. It must not be mistaken for a complete dictionary or production backend. Keep seed data deterministic and replaceable.
+- **Optional auth (`lib/features/auth/`):** Riverpod 3 `authControllerProvider` managing `loading`, `unconfigured`, `guest`, and `authenticated` states behind `AuthRepository`.
+- **Guest-to-account migration (`lib/features/sync/`):** `GuestMigrationService` transfers all 13 local categories to `users/{uid}/...` in checkpointed, idempotent, conflict-resolved Firestore batches without ever deleting local guest data.
+- **Zero-budget AI backend foundation (`workers/ai-backend/` + `lib/features/ai_backend/`):** Lightweight TypeScript Cloudflare Workers backend with Firebase Auth RS256 JWT verification, basic rate limiting, strict request validation, typed request/response models for `evaluateSpeakingResponse`, `startRoleplaySession`, `continueRoleplaySession`, and `completeRoleplaySession`, and a vendor-agnostic `AIProvider` interface. Defaults strictly to `AI_ENABLED=false` (zero external OpenAI API calls, zero fake feedback).
+
+For initial development, a clearly labelled local curated offline dataset (`kStarterVocabularyWords`, currently 1,000 unique entries: 400 Beginner, 350 Intermediate, 250 Advanced) powers local learning, typo-tolerant search (`VocabularySearch`), and tests. It must not be mistaken for a complete dictionary or production backend. Keep seed data deterministic, split by difficulty/expansion files under `lib/features/vocabulary/data/`, and replaceable behind `VocabularyRepository`.
 
 ## 6. Platform services
 
-- Text-to-speech: wrap `FlutterTts` behind `TtsService` (`lib/core/services/tts_service.dart`). Detects available English voices/locales at runtime via `getLanguages`/`getVoices` for learner-selectable accent preferences (`en-IN`, `en-GB`, `en-US` via `EnglishAccent`) with deterministic fallback (`preferred` → `en-US` → `en-GB` → `en-IN` → system default). Changes persist under `preferred_accent_locale` and apply on subsequent `speak()` calls without app restart.
+- Text-to-speech: wrap `FlutterTts` behind `TtsService` (`lib/core/services/tts_service.dart`). Detects available English voices/locales at runtime via `getLanguages`/`getVoices` for learner-selectable accent preferences (`en-IN`, `en-GB`, `en-US` via `EnglishAccent`) with deterministic fallback (`preferred` → `en-US` → `en-GB` → `en-IN` → system default). Changes persist under `preferred_accent_locale` (never silently overwritten when a voice is unavailable) and apply immediately across Today, Word Details, Flashcards, and Speaking via the shared `accentSelectionProvider`. TTS accent selection is strictly separate from Android speech-recognition language.
+- Learning-level personalization: `learningLevelProvider` (`Beginner`, `Intermediate`, `Advanced`, persisted under `learner_level`) drives Today's daily 10-word session (stored per date+level while preserving completed records under `dateKey`), Vocabulary browse filter chips (reactive to preference changes), the flashcard `dueReviewQueueProvider` (prioritizing matching difficulty within `overdue` → `due` → `new` without deleting review records or mutating active session snapshots), MCQ, Matching, Sentence Completion, and Speaking exercise generators.
 - Speech recognition: wrap `SpeechToText` (`speech_to_text` v7.5.0) behind `SpeechRecognitionService` (`lib/core/services/speech_recognition_service.dart`), with `DeviceSpeechRecognitionService` handling initialization, permission re-checks, partial/final results, stop/cancel, single-session locking, error mapping, and `MissingPluginException` / `PlatformException` recovery.
 - Speaking feature (`lib/features/speaking/`):
-  - `domain/`: `SpeakingExerciseType`, `SpeakingExercise`, `SpeakingAttempt`, `SpeakingStats`, `TranscriptionComparator`, `SpeakingExerciseGenerator`, `SpeakingRepository`.
-  - `data/`: `kConversationPrompts` (10 curated prompts) and `LocalSpeakingRepository` (FIFO write-serialized `SharedPreferences` persistence under `speaking_attempts_v1`, skipping malformed sibling items, preserving corrupt root JSON without overwrite).
+  - `domain/`: `SpeakingExerciseType`, `StructuredSpeakingMode`, `SpeakingExercise`, `SpeakingAttempt`, `SpeakingStats`, `TranscriptionComparator`, `TranscriptComparison`, `WordFeedback`, `SpeakingPace`, `SpeakingFeedback`, `SpeakingFeedbackEvaluator`, `SpeakingExerciseGenerator`, `SpeakingRepository`.
+  - `data/`: `kConversationPrompts` (10 curated prompts), `kAllStructuredSpeakingExercises` (65 curated offline prompts across Daily Conversation, Interview Practice, Meeting Practice, and One-Minute Speaking — not AI roleplays), and `LocalSpeakingRepository` (FIFO write-serialized `SharedPreferences` persistence under `speaking_attempts_v1`, skipping malformed sibling items, preserving corrupt root JSON without overwrite).
   - `application/`: `SpeakingSessionController` (Riverpod 3 `Notifier`) managing explicit phases (`initial`, `ready`, `listening`, `processing`, `resultAvailable`, `permissionDenied`, `recognitionUnavailable`, `error`, `completed`), mutual exclusion with `TtsService`, generation guards against stale callbacks, and disposal cleanup.
   - `presentation/`: Speaking Home, Exercise Selection, Active Session (with Result and Completion views), and Speaking History screens.
 - Progress integration: `ProgressAggregator` accepts `speakingAttempts` and surfaces `SpeakingStats` separately from flashcard reviews and quiz/matching/sentence accuracy.
@@ -94,3 +99,31 @@ Use typed domain/application failures where useful. Convert platform and Firebas
 - Repository tests: serialization and mocked data access.
 - Widget tests: onboarding, vocabulary detail, quiz flow, error states.
 - Integration/manual tests: Firebase auth, speech permissions, TTS, real devices, release builds.
+
+## 9. Task 11 Lifecycle & TTS Reliability Updates
+
+- **Auth generation & UID isolation:** `AuthController` guards every async auth operation with `_authOpGeneration` and `_signingOut` so stale sign-in, registration, password-reset, or display-name updates cannot overwrite guest or switched-account state after logout. `MigrationController` watches `currentAuthUserProvider`, resets to `MigrationCheckpoint.empty` on logout or UID mismatch, and drops stale migration completions using `_migrationGeneration` plus UID verification.
+- **Account screen navigation & cleanup:** `AccountScreen` listens for external sign-out or UID changes to wipe form controllers, resets to sign-in mode on logout, and routes signed-out users to `AppRoutes.today` using `context.go(...)` (replacing the navigation stack). `SettingsScreen` sign-out also routes to `AppRoutes.today`.
+- **TTS warm-up, caching & synchronization:** `FlutterTtsService` exposes an idempotent, non-throwing `warmUp()` invoked post-frame from `LexivoraApp`. Concurrent `warmUp()` and `speak()` calls share a single `_configureInFlight` future; `_applyResolvedVoice()` reuses `_cachedRawVoices` to avoid a redundant `getVoices` round-trip on first playback; native start/completion/cancel/error handlers synchronize `_isSpeaking`; and `_enqueueNativeStop()` serializes overlapping stops so earlier stops cannot interrupt newer speech.
+
+## 10. Task 12 Multi-User Storage & Hydration Architecture
+
+- `AppIdentity` / `AppIdentityStore` (`lib/core/identity/app_identity.dart`) manage non-email identity keys (`guest:<id>`, `user:<uid>`), active guest flag, one-time guest claims, and legacy migration backups.
+- `LegacyDataMigrationService` runs once at startup, preserving a JSON backup (`lexivora_meta_legacy_backup_v1`), attributing legacy data with a known `targetUid` strictly to that UID, attributing local-only data to an unclaimed guest identity, and quarantining corrupt/ambiguous checkpoints.
+- `preferencesServiceProvider` watches `activeIdentityProvider` so every repository and feature provider swaps namespace automatically when identity changes (`scope__none__` when logged out).
+- `AccountHydrationController` manages explicit cloud restoration states (`idle`, `authLoading`, `dataLoading`, `ready`, `failed`) and verified one-time guest-to-account migration.
+- `AuthEntryScreen` (`/auth`) is the entry point for unauthenticated/post-logout sessions and replaces the back stack on logout via `context.go(AppRoutes.authEntry)`.
+
+## 11. Task 13 Speaking Feedback & Typed Roleplay Extensions
+
+- `SpeakingPaceBand` (`lib/features/speaking/domain/speaking_feedback.dart`) classifies estimated WPM (`<90` slow, `90–155` steady, `156–185` brisk, `>185` very fast) without fabricating ratings for short (`<1.5s`) or single-word attempts.
+- `SpeakingSessionController.submitTypedResponse` reuses the existing transcript evaluation, `SpeakingAttempt` persistence, completion summary, and Task 12 identity-scoped repository for typed replies on conversation/structured prompts (without inventing listening duration or WPM).
+- `SpeakingStats` aggregates `totalDurationMs` and `totalRecognizedWordCount` across deduplicated completed attempts.
+
+## AI Backend & Seamless Routing Architecture (Tasks 15–16)
+
+- **Default server-side provider (`CloudflareAiBackendService`):** Targets the deployable Cloudflare Worker in `workers/ai-backend/` (`GET /health`, `POST /evaluateSpeakingResponse`, `/startRoleplaySession`, `/continueRoleplaySession`, `/completeRoleplaySession`). Enabled via compile-time `--dart-define=AI_ENABLED=true` and `--dart-define=LEXIVORA_AI_WORKER_URL=https://...` so end users never need API keys.
+- **Server-side Groq execution (`GroqProvider`):** Reads `GROQ_API_KEY` solely from a Cloudflare Worker Secret (`wrangler secret put GROQ_API_KEY`), verifies Firebase RS256 ID tokens, enforces 32 KB request limits, strict enum/schema validation, `20s` upstream timeout, per-isolate rate limiting keyed by verified UID, and normalized safe errors (`Retry-After` forwarded on HTTP `429`).
+- **Optional advanced BYOK fallback (`GroqAiBackendService`):** When no Worker URL is compiled into a build, learners may optionally supply their own free Groq API key stored encrypted on-device via the zero-dependency native channel `com.naveed.lexivora/secure_storage` (Android Keystore AES-256-GCM / iOS Keychain) and scoped to the active `AppIdentity`.
+- **Offline fallback (`RoutingAiBackendService`):** When neither the Worker nor a user key is active (or while offline/rate-limited), zero fake AI replies are generated; all 72 curated scripted roleplays, 33 one-minute topics, and local transcript/pace feedback remain usable.
+- See [AI_BACKEND_DEPLOYMENT.md](AI_BACKEND_DEPLOYMENT.md) for deployment commands and privacy details.

@@ -14,8 +14,12 @@ import '../../../core/widgets/lexivora_progress_indicator.dart';
 import '../../../core/widgets/responsive_page.dart';
 import '../../../core/widgets/state_views.dart';
 import '../../../shared/providers/app_providers.dart';
+import '../../vocabulary/application/meaning_language_controller.dart';
+import '../../vocabulary/domain/localized_meaning.dart';
 import '../../vocabulary/domain/vocabulary_word.dart';
 import '../../vocabulary/presentation/widgets/audio_playback_button.dart';
+import '../../vocabulary/presentation/widgets/localized_meaning_block.dart';
+import '../../vocabulary/presentation/widgets/pronunciation_display.dart';
 import '../application/flashcard_session_controller.dart';
 import '../application/review_providers.dart';
 import '../domain/review_record.dart';
@@ -58,6 +62,7 @@ class _FlashcardSessionScreenState
     final queueAsync = ref.watch(dueReviewQueueProvider);
     final records = ref.watch(reviewRecordsProvider).asData?.value ?? const {};
     final session = ref.watch(flashcardSessionProvider);
+    final meaningLanguage = ref.watch(meaningLanguageProvider);
     final controller = ref.read(flashcardSessionProvider.notifier);
     final textTheme = Theme.of(context).textTheme;
 
@@ -201,6 +206,7 @@ class _FlashcardSessionScreenState
                           ? _CardBack(
                               key: ValueKey('back_${card.id}'),
                               word: card,
+                              meaningLanguage: meaningLanguage,
                               onTapFront: controller.hideAnswer,
                             )
                           : _CardFront(
@@ -317,16 +323,12 @@ class _CardFront extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(word.word, style: textTheme.displayMedium),
-                  if (word.phonetic != null) ...[
-                    const SizedBox(height: AppSpacing.xs),
-                    Text(
-                      word.phonetic!,
-                      style: textTheme.titleMedium?.copyWith(
-                        fontWeight: FontWeight.w400,
-                        color: AppColors.textMuted,
-                      ),
-                    ),
-                  ],
+                  const SizedBox(height: AppSpacing.xs),
+                  PronunciationDisplay.fromPronunciation(
+                    pronunciation: word.pronunciation,
+                    fallbackPhonetic: word.phonetic,
+                    showMissingFallback: true,
+                  ),
                 ],
               ),
             ),
@@ -342,9 +344,15 @@ class _CardFront extends StatelessWidget {
 }
 
 class _CardBack extends StatelessWidget {
-  const _CardBack({super.key, required this.word, required this.onTapFront});
+  const _CardBack({
+    super.key,
+    required this.word,
+    required this.meaningLanguage,
+    required this.onTapFront,
+  });
 
   final VocabularyWord word;
+  final MeaningLanguage meaningLanguage;
   final VoidCallback onTapFront;
 
   @override
@@ -366,8 +374,12 @@ class _CardBack extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(word.word, style: textTheme.headlineSmall),
-                    if (word.phonetic != null)
-                      Text(word.phonetic!, style: textTheme.bodySmall),
+                    if (word.displayPhonetic != null)
+                      PronunciationDisplay.fromPronunciation(
+                        pronunciation: word.pronunciation,
+                        fallbackPhonetic: word.phonetic,
+                        compact: true,
+                      ),
                   ],
                 ),
               ),
@@ -381,6 +393,7 @@ class _CardBack extends StatelessWidget {
           Text('Definition', style: textTheme.labelMedium),
           const SizedBox(height: AppSpacing.xs),
           Text(word.definition, style: textTheme.bodyLarge),
+          LocalizedMeaningBlock(word: word, language: meaningLanguage),
           if (word.examples.isNotEmpty) ...[
             const SizedBox(height: AppSpacing.md),
             Text('Example', style: textTheme.labelMedium),

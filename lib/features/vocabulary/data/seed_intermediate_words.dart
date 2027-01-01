@@ -78,7 +78,7 @@ const List<VocabularyWord> kAdditionalIntermediateWords = [
     phonetic: 'uh-LYNE',
     examples: ['Teams meet early each week to align on top priorities.'],
     synonyms: ['coordinate', 'match', 'sync'],
-    antonyms: [],
+    antonyms: ['misalign'],
     difficulty: WordDifficulty.intermediate,
   ),
   VocabularyWord(

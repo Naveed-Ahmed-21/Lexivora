@@ -58,6 +58,39 @@ void main() {
       expect(result.headline, 'Transcription differs');
     });
 
+    test(
+      'returns differs for mismatched single words (achieve vs empathy)',
+      () {
+        final result = comparator.compare(
+          expected: 'achieve',
+          recognized: 'empathy',
+          type: SpeakingExerciseType.wordPronunciation,
+        );
+
+        expect(result.status, TranscriptionComparisonStatus.differs);
+        expect(result.transcriptionMatched, isFalse);
+        expect(result.headline, 'Transcription differs');
+      },
+    );
+
+    test('matches combine vs combine and rejects combine vs combined', () {
+      final matched = comparator.compare(
+        expected: 'combine',
+        recognized: 'combine',
+        type: SpeakingExerciseType.wordPronunciation,
+      );
+      expect(matched.status, TranscriptionComparisonStatus.matched);
+      expect(matched.transcriptionMatched, isTrue);
+
+      final differs = comparator.compare(
+        expected: 'combine',
+        recognized: 'combined',
+        type: SpeakingExerciseType.wordPronunciation,
+      );
+      expect(differs.status, TranscriptionComparisonStatus.differs);
+      expect(differs.transcriptionMatched, isFalse);
+    });
+
     test('returns empty when transcript has no words', () {
       final result = comparator.compare(
         expected: 'articulate',
@@ -90,11 +123,11 @@ void main() {
     const generator = SpeakingExerciseGenerator();
 
     test(
-      'builds 10 unique curated conversation prompts across required topics',
+      'builds unique curated conversation prompts across required topics',
       () {
-        expect(kConversationPrompts.length, 10);
+        expect(kConversationPrompts.length, greaterThanOrEqualTo(24));
         final ids = kConversationPrompts.map((p) => p.id).toSet();
-        expect(ids.length, 10);
+        expect(ids.length, kConversationPrompts.length);
         for (final prompt in kConversationPrompts) {
           expect(prompt.type, SpeakingExerciseType.conversation);
           expect(prompt.title.trim(), isNotEmpty);
@@ -105,29 +138,32 @@ void main() {
       },
     );
 
-    test('reuses 300-word library without duplicate word IDs in a session', () {
-      for (final level in LearningLevel.values) {
-        final wordItems = generator.generateWordExercises(
-          words: kStarterVocabularyWords,
-          preferredLevel: level,
-          seedKey: 'seed_${level.name}',
-          maxCount: 10,
-        );
-        expect(wordItems.length, 10);
-        expect(wordItems.map((e) => e.wordId).toSet().length, 10);
-        expect(wordItems.every((e) => e.difficulty == level), isTrue);
+    test(
+      'reuses vocabulary library without duplicate word IDs in a session',
+      () {
+        for (final level in LearningLevel.values) {
+          final wordItems = generator.generateWordExercises(
+            words: kStarterVocabularyWords,
+            preferredLevel: level,
+            seedKey: 'seed_${level.name}',
+            maxCount: 10,
+          );
+          expect(wordItems.length, 10);
+          expect(wordItems.map((e) => e.wordId).toSet().length, 10);
+          expect(wordItems.every((e) => e.difficulty == level), isTrue);
 
-        final sentenceItems = generator.generateSentenceExercises(
-          words: kStarterVocabularyWords,
-          preferredLevel: level,
-          seedKey: 'sent_${level.name}',
-          maxCount: 8,
-        );
-        expect(sentenceItems.length, 8);
-        expect(sentenceItems.map((e) => e.targetText).toSet().length, 8);
-        expect(sentenceItems.every((e) => e.difficulty == level), isTrue);
-      }
-    });
+          final sentenceItems = generator.generateSentenceExercises(
+            words: kStarterVocabularyWords,
+            preferredLevel: level,
+            seedKey: 'sent_${level.name}',
+            maxCount: 8,
+          );
+          expect(sentenceItems.length, 8);
+          expect(sentenceItems.map((e) => e.targetText).toSet().length, 8);
+          expect(sentenceItems.every((e) => e.difficulty == level), isTrue);
+        }
+      },
+    );
   });
 
   group('SpeakingAttempt serialization & LocalSpeakingRepository', () {

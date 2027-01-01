@@ -4,6 +4,7 @@ import '../../../core/utils/date_key.dart';
 import '../../vocabulary/domain/vocabulary_word.dart';
 import 'learning_level.dart';
 import 'quiz_models.dart';
+import 'vocabulary_exposure.dart';
 
 /// Immutable fill-in-the-blank question built strictly from an existing
 /// verified example sentence.
@@ -80,6 +81,9 @@ class SentenceCompletionGenerator {
     required String seedKey,
     LearningLevel? preferredLevel,
     int maxQuestions = 8,
+    Map<String, VocabularyExposureRecord> exposureRecords = const {},
+    DateTime? now,
+    Set<String> dueWordIds = const {},
   }) {
     if (words.isEmpty || maxQuestions <= 0) return const [];
 
@@ -113,20 +117,34 @@ class SentenceCompletionGenerator {
       return copy;
     }
 
-    final candidates = preferredLevel == null
-        ? shuffleCopy(published)
-        : [
-            ...shuffleCopy(
-              published
-                  .where((w) => w.difficulty == preferredLevel.wordDifficulty)
-                  .toList(),
-            ),
-            ...shuffleCopy(
-              published
-                  .where((w) => w.difficulty != preferredLevel.wordDifficulty)
-                  .toList(),
-            ),
-          ];
+    final candidates = exposureRecords.isEmpty && dueWordIds.isEmpty
+        ? (preferredLevel == null
+              ? shuffleCopy(published)
+              : [
+                  ...shuffleCopy(
+                    published
+                        .where(
+                          (w) => w.difficulty == preferredLevel.wordDifficulty,
+                        )
+                        .toList(),
+                  ),
+                  ...shuffleCopy(
+                    published
+                        .where(
+                          (w) => w.difficulty != preferredLevel.wordDifficulty,
+                        )
+                        .toList(),
+                  ),
+                ])
+        : VocabularyExposurePolicy.rankWords(
+            words: published,
+            activityType: ExposureActivityType.sentenceCompletion,
+            seedKey: seedKey,
+            preferredDifficulty: preferredLevel?.wordDifficulty,
+            exposureRecords: exposureRecords,
+            now: now,
+            dueWordIds: dueWordIds,
+          );
 
     final questions = <SentenceCompletionQuestion>[];
     for (final target in candidates) {

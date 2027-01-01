@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../shared/providers/app_providers.dart';
 import '../data/local_speaking_repository.dart';
 import '../domain/speaking_exercise_generator.dart';
+import '../domain/speaking_feedback.dart';
 import '../domain/speaking_models.dart';
 import '../domain/speaking_repository.dart';
 import '../domain/transcription_comparator.dart';
@@ -13,7 +14,12 @@ final transcriptionComparatorProvider = Provider<TranscriptionComparator>(
   (ref) => const TranscriptionComparator(),
 );
 
-/// Deterministic exercise generator backed by the existing 300-word library.
+/// Deterministic honest speaking feedback evaluator provider.
+final speakingFeedbackEvaluatorProvider = Provider<SpeakingFeedbackEvaluator>(
+  (ref) => const SpeakingFeedbackEvaluator(),
+);
+
+/// Deterministic exercise generator backed by the curated vocabulary library.
 final speakingExerciseGeneratorProvider = Provider<SpeakingExerciseGenerator>(
   (ref) => const SpeakingExerciseGenerator(),
 );

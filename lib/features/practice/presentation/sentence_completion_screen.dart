@@ -10,8 +10,10 @@ import '../../../core/widgets/lexivora_card.dart';
 import '../../../core/widgets/lexivora_progress_indicator.dart';
 import '../../../core/widgets/responsive_page.dart';
 import '../../../core/widgets/state_views.dart';
+import '../../vocabulary/application/meaning_language_controller.dart';
 import '../../vocabulary/application/vocabulary_providers.dart';
 import '../../vocabulary/domain/vocabulary_word.dart';
+import '../../vocabulary/presentation/widgets/localized_meaning_block.dart';
 import '../application/learning_level_controller.dart';
 import '../application/sentence_completion_providers.dart';
 import '../domain/quiz_models.dart';
@@ -55,6 +57,7 @@ class _SentenceCompletionScreenState
   Widget build(BuildContext context) {
     final wordsAsync = ref.watch(allPublishedWordsProvider);
     final session = ref.watch(sentenceCompletionSessionProvider);
+    final meaningLanguage = ref.watch(meaningLanguageProvider);
     final controller = ref.read(sentenceCompletionSessionProvider.notifier);
     final textTheme = Theme.of(context).textTheme;
 
@@ -230,6 +233,10 @@ class _SentenceCompletionScreenState
                                   style: textTheme.bodyMedium?.copyWith(
                                     color: AppColors.textPrimary,
                                   ),
+                                ),
+                                LocalizedMeaningBlock(
+                                  word: question.word,
+                                  language: meaningLanguage,
                                 ),
                               ],
                             ),

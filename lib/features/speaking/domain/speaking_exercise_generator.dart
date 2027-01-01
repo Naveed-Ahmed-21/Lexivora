@@ -1,12 +1,15 @@
 import 'dart:math';
 
 import '../../practice/domain/learning_level.dart';
+import '../../practice/domain/vocabulary_exposure.dart';
 import '../../vocabulary/domain/vocabulary_word.dart';
 import '../data/conversation_prompts.dart';
+import '../data/structured_speaking_exercises.dart';
 import 'speaking_models.dart';
+import 'structured_speaking_mode.dart';
 
 /// Deterministically builds speaking exercises directly from the existing
-/// 300-word vocabulary library and the 10 curated conversation prompts.
+/// curated vocabulary library and the 10 curated conversation prompts.
 class SpeakingExerciseGenerator {
   const SpeakingExerciseGenerator();
 
@@ -21,11 +24,24 @@ class SpeakingExerciseGenerator {
     required LearningLevel preferredLevel,
     required String seedKey,
     int maxCount = defaultSessionCount,
+    Map<String, VocabularyExposureRecord> exposureRecords = const {},
+    DateTime? now,
+    Set<String> dueWordIds = const {},
   }) {
     if (maxCount <= 0) return const [];
 
     final uniqueWords = _deduplicatePublished(words);
-    final ordered = _orderByLevel(uniqueWords, preferredLevel, seedKey);
+    final ordered = exposureRecords.isEmpty && dueWordIds.isEmpty
+        ? _orderByLevel(uniqueWords, preferredLevel, seedKey)
+        : VocabularyExposurePolicy.rankWords(
+            words: uniqueWords,
+            activityType: ExposureActivityType.wordPronunciation,
+            seedKey: seedKey,
+            preferredDifficulty: preferredLevel.wordDifficulty,
+            exposureRecords: exposureRecords,
+            now: now,
+            dueWordIds: dueWordIds,
+          );
 
     return ordered
         .take(maxCount)
@@ -38,7 +54,10 @@ class SpeakingExerciseGenerator {
             targetText: word.word,
             instruction: 'Listen to the word, then tap Speak and say it aloud.',
             wordId: word.id,
-            phonetic: word.phonetic,
+            phonetic: word.displayPhonetic,
+            ipa: word.pronunciation?.ipa,
+            ipaAlternative: word.pronunciation?.ipaAlternative,
+            pronunciationLocale: word.pronunciation?.locale,
             partOfSpeech: word.partOfSpeech,
             meaning: word.definition,
             exampleSentence: word.examples.isNotEmpty
@@ -56,13 +75,26 @@ class SpeakingExerciseGenerator {
     required LearningLevel preferredLevel,
     required String seedKey,
     int maxCount = defaultSessionCount,
+    Map<String, VocabularyExposureRecord> exposureRecords = const {},
+    DateTime? now,
+    Set<String> dueWordIds = const {},
   }) {
     if (maxCount <= 0) return const [];
 
     final uniqueWords = _deduplicatePublished(words)
         .where((word) => word.examples.any((ex) => ex.trim().isNotEmpty))
         .toList();
-    final ordered = _orderByLevel(uniqueWords, preferredLevel, seedKey);
+    final ordered = exposureRecords.isEmpty && dueWordIds.isEmpty
+        ? _orderByLevel(uniqueWords, preferredLevel, seedKey)
+        : VocabularyExposurePolicy.rankWords(
+            words: uniqueWords,
+            activityType: ExposureActivityType.sentenceSpeaking,
+            seedKey: seedKey,
+            preferredDifficulty: preferredLevel.wordDifficulty,
+            exposureRecords: exposureRecords,
+            now: now,
+            dueWordIds: dueWordIds,
+          );
 
     final exercises = <SpeakingExercise>[];
     final seenSentences = <String>{};
@@ -86,7 +118,10 @@ class SpeakingExerciseGenerator {
           targetText: trimmed,
           instruction: 'Read the full sentence aloud clearly at a steady pace.',
           wordId: word.id,
-          phonetic: word.phonetic,
+          phonetic: word.displayPhonetic,
+          ipa: word.pronunciation?.ipa,
+          ipaAlternative: word.pronunciation?.ipaAlternative,
+          pronunciationLocale: word.pronunciation?.locale,
           partOfSpeech: word.partOfSpeech,
           meaning: word.definition,
           exampleSentence: trimmed,
@@ -97,25 +132,60 @@ class SpeakingExerciseGenerator {
     return List<SpeakingExercise>.unmodifiable(exercises);
   }
 
-  /// Returns the 10 curated conversation prompts, optionally prioritizing
-  /// [preferredLevel] prompts first.
+  /// Returns the curated conversation prompts, prioritizing [preferredLevel]
+  /// prompts first and rotating via [exposureRecords] and [seedKey] so the list
+  /// never gets stuck at index 0.
   List<SpeakingExercise> getConversationExercises({
     LearningLevel? preferredLevel,
     int? maxCount,
+    String seedKey = 'conversation',
+    Map<String, VocabularyExposureRecord> exposureRecords = const {},
+    DateTime? now,
   }) {
-    final prompts = List<SpeakingExercise>.from(kConversationPrompts);
-    if (preferredLevel != null) {
-      prompts.sort((a, b) {
-        final aMatch = a.difficulty == preferredLevel ? 0 : 1;
-        final bMatch = b.difficulty == preferredLevel ? 0 : 1;
-        if (aMatch != bMatch) return aMatch.compareTo(bMatch);
-        return a.id.compareTo(b.id);
-      });
-    }
+    final prompts = VocabularyExposurePolicy.rankConversationPrompts(
+      prompts: kConversationPrompts,
+      seedKey: seedKey,
+      preferredLevel: preferredLevel,
+      exposureRecords: exposureRecords,
+      now: now,
+    );
     if (maxCount != null && maxCount > 0 && prompts.length > maxCount) {
       return List<SpeakingExercise>.unmodifiable(prompts.take(maxCount));
     }
     return List<SpeakingExercise>.unmodifiable(prompts);
+  }
+
+  /// Returns curated exercises for [mode], rotated via the existing
+  /// [VocabularyExposurePolicy.rankConversationPrompts] engine to avoid
+  /// immediately repeating recently completed prompts or starting at index 0.
+  List<SpeakingExercise> getStructuredExercises({
+    required StructuredSpeakingMode mode,
+    LearningLevel? preferredLevel,
+    LearningLevel? levelFilter,
+    int? maxCount,
+    String? seedKey,
+    Map<String, VocabularyExposureRecord> exposureRecords = const {},
+    DateTime? now,
+  }) {
+    final source = structuredExercisesForMode(mode);
+    final filtered = levelFilter == null
+        ? source
+        : source.where((e) => e.difficulty == levelFilter).toList();
+    if (filtered.isEmpty) return const [];
+
+    final effectiveSeed = seedKey ?? mode.key;
+    final ranked = VocabularyExposurePolicy.rankConversationPrompts(
+      prompts: filtered,
+      seedKey: effectiveSeed,
+      preferredLevel: levelFilter ?? preferredLevel,
+      exposureRecords: exposureRecords,
+      now: now,
+    );
+
+    if (maxCount != null && maxCount > 0 && ranked.length > maxCount) {
+      return List<SpeakingExercise>.unmodifiable(ranked.take(maxCount));
+    }
+    return List<SpeakingExercise>.unmodifiable(ranked);
   }
 
   /// Lists all browsable exercises for [type], optionally filtered to
@@ -125,6 +195,9 @@ class SpeakingExerciseGenerator {
     required List<VocabularyWord> words,
     LearningLevel? levelFilter,
     String seedKey = 'browse',
+    Map<String, VocabularyExposureRecord> exposureRecords = const {},
+    DateTime? now,
+    Set<String> dueWordIds = const {},
   }) {
     switch (type) {
       case SpeakingExerciseType.wordPronunciation:
@@ -138,6 +211,9 @@ class SpeakingExerciseGenerator {
           preferredLevel: levelFilter ?? LearningLevel.intermediate,
           seedKey: seedKey,
           maxCount: filtered.length,
+          exposureRecords: exposureRecords,
+          now: now,
+          dueWordIds: dueWordIds,
         );
       case SpeakingExerciseType.sentenceSpeaking:
         final filtered = levelFilter == null
@@ -150,13 +226,27 @@ class SpeakingExerciseGenerator {
           preferredLevel: levelFilter ?? LearningLevel.intermediate,
           seedKey: seedKey,
           maxCount: filtered.length,
+          exposureRecords: exposureRecords,
+          now: now,
+          dueWordIds: dueWordIds,
         );
       case SpeakingExerciseType.conversation:
         if (levelFilter == null) {
-          return getConversationExercises();
+          return getConversationExercises(
+            seedKey: seedKey,
+            exposureRecords: exposureRecords,
+            now: now,
+          );
         }
-        return List<SpeakingExercise>.unmodifiable(
-          kConversationPrompts.where((p) => p.difficulty == levelFilter),
+        final filteredPrompts = kConversationPrompts
+            .where((p) => p.difficulty == levelFilter)
+            .toList();
+        return VocabularyExposurePolicy.rankConversationPrompts(
+          prompts: filteredPrompts,
+          seedKey: seedKey,
+          preferredLevel: levelFilter,
+          exposureRecords: exposureRecords,
+          now: now,
         );
     }
   }

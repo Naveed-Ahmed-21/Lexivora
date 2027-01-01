@@ -27,6 +27,7 @@ class _DelayedStartSpeechService extends FakeSpeechRecognitionService {
     Duration listenFor = const Duration(seconds: 15),
     Duration pauseFor = const Duration(seconds: 3),
     String? localeId,
+    bool useDictationMode = false,
   }) async {
     final gate = startGates.isNotEmpty ? startGates.removeAt(0) : startGate;
     if (gate != null) {
@@ -152,6 +153,7 @@ class _OrderedSpeechService extends FakeSpeechRecognitionService {
     Duration listenFor = const Duration(seconds: 15),
     Duration pauseFor = const Duration(seconds: 3),
     String? localeId,
+    bool useDictationMode = false,
   }) async {
     events.add('mic_start');
     await super.startListening(
@@ -265,11 +267,21 @@ void main() {
         expect(retried.retryCount, 1);
         expect(retried.comparison, isNull);
 
-        // Stop listening resolves gracefully with partial transcript when done.
+        // Stop listening waits in processing for the final transcript rather
+        // than prematurely grading a partial transcript.
         await controller.startListening();
-        speech.emitPartial('clarify');
+        speech.emitPartial('clar');
         await controller.stopListening();
         expect(speech.stopCalls, 1);
+        expect(
+          container.read(speakingSessionProvider).phase,
+          SpeakingSessionPhase.processing,
+        );
+        expect(
+          container.read(speakingSessionProvider).finalTranscription,
+          isEmpty,
+        );
+        speech.emitFinal('clarify');
         expect(
           container.read(speakingSessionProvider).phase,
           SpeakingSessionPhase.resultAvailable,
@@ -1205,5 +1217,603 @@ void main() {
       ]);
       expect(container.read(speakingSessionProvider).isTtsPlaying, isFalse);
     });
+
+    test('ignores late callbacks from previous exercise after advancing (empathy -> achieve)', () async {
+      final speech = _CallbackRetainingSpeechService();
+      final container = makeContainer(speech: speech);
+      final controller = container.read(speakingSessionProvider.notifier);
+
+      await controller.startSession(
+        type: SpeakingExerciseType.wordPronunciation,
+        words: kStarterVocabularyWords,
+        preferredLevel: LearningLevel.beginner,
+        maxCount: 2,
+      );
+
+      final firstTarget = container
+          .read(speakingSessionProvider)
+          .currentExercise!
+          .targetText;
+      final secondTarget = container
+          .read(speakingSessionProvider)
+          .exercises[1]
+          .targetText;
+
+      await controller.startListening();
+      final oldOnResult = speech.capturedOnResult!;
+      final oldOnStatus = speech.capturedOnStatus!;
+
+      // Complete exercise 1 with its own target word.
+      oldOnResult(
+        SpeechRecognitionResultEvent(
+          recognizedWords: firstTarget,
+          isFinal: true,
+        ),
+      );
+      expect(
+        container.read(speakingSessionProvider).comparison?.status,
+        TranscriptionComparisonStatus.matched,
+      );
+
+      // Save and advance to exercise 2.
+      final saved = await controller.saveAndContinue();
+      expect(saved, isTrue);
+
+      final afterAdvance = container.read(speakingSessionProvider);
+      expect(afterAdvance.phase, SpeakingSessionPhase.ready);
+      expect(afterAdvance.currentExercise?.targetText, secondTarget);
+      expect(afterAdvance.partialTranscription, isEmpty);
+      expect(afterAdvance.finalTranscription, isEmpty);
+      expect(afterAdvance.comparison, isNull);
+      expect(afterAdvance.retryCount, 0);
+
+      // Simulate Android Looper delivering late partial/final/done callbacks
+      // from exercise 1 AFTER exercise 2 is active.
+      oldOnResult(
+        SpeechRecognitionResultEvent(
+          recognizedWords: firstTarget,
+          isFinal: false,
+        ),
+      );
+      oldOnResult(
+        SpeechRecognitionResultEvent(
+          recognizedWords: firstTarget,
+          isFinal: true,
+        ),
+      );
+      oldOnStatus(SpeechRecognitionStatus.done);
+
+      final afterLateCallbacks = container.read(speakingSessionProvider);
+      expect(afterLateCallbacks.phase, SpeakingSessionPhase.ready);
+      expect(afterLateCallbacks.currentExercise?.targetText, secondTarget);
+      expect(afterLateCallbacks.partialTranscription, isEmpty);
+      expect(afterLateCallbacks.finalTranscription, isEmpty);
+      expect(afterLateCallbacks.comparison, isNull);
+    });
+
+    test('trailing duplicate final callback cannot overwrite finalized result or falsely match', () async {
+      final speech = _CallbackRetainingSpeechService();
+      final container = makeContainer(speech: speech);
+      final controller = container.read(speakingSessionProvider.notifier);
+
+      await controller.startSingleExercise(
+        const SpeakingExercise(
+          id: 'w_achieve',
+          type: SpeakingExerciseType.wordPronunciation,
+          difficulty: LearningLevel.beginner,
+          title: 'achieve',
+          targetText: 'achieve',
+          instruction: 'Say the word.',
+          wordId: 'word_001',
+        ),
+      );
+
+      await controller.startListening();
+      final onResult = speech.capturedOnResult!;
+
+      // First final result differs -> must show Transcription differs.
+      onResult(
+        const SpeechRecognitionResultEvent(
+          recognizedWords: 'empathy',
+          isFinal: true,
+        ),
+      );
+      final firstResult = container.read(speakingSessionProvider);
+      expect(
+        firstResult.comparison?.status,
+        TranscriptionComparisonStatus.differs,
+      );
+      expect(firstResult.comparison?.headline, 'Transcription differs');
+
+      // Late duplicate final result must be ignored completely.
+      onResult(
+        const SpeechRecognitionResultEvent(
+          recognizedWords: 'achieve',
+          isFinal: true,
+        ),
+      );
+      final afterDuplicate = container.read(speakingSessionProvider);
+      expect(afterDuplicate.finalTranscription, 'empathy');
+      expect(
+        afterDuplicate.comparison?.status,
+        TranscriptionComparisonStatus.differs,
+      );
+    });
+
+    test(
+      'disposing provider invalidates outstanding recognition callbacks',
+      () async {
+        final speech = _CallbackRetainingSpeechService();
+        final container = ProviderContainer(
+          overrides: [
+            preferencesServiceProvider.overrideWithValue(
+              FakePreferencesService(),
+            ),
+            speechRecognitionServiceProvider.overrideWithValue(speech),
+            ttsServiceProvider.overrideWithValue(FakeTtsService()),
+            clockProvider.overrideWithValue(
+              () => DateTime(2026, 12, 28, 10, 0),
+            ),
+          ],
+        );
+
+        final controller = container.read(speakingSessionProvider.notifier);
+        await controller.startSingleExercise(
+          const SpeakingExercise(
+            id: 'w_dispose',
+            type: SpeakingExerciseType.wordPronunciation,
+            difficulty: LearningLevel.beginner,
+            title: 'achieve',
+            targetText: 'achieve',
+            instruction: 'Say the word.',
+            wordId: 'word_001',
+          ),
+        );
+
+        await controller.startListening();
+        final onResult = speech.capturedOnResult!;
+        final onStatus = speech.capturedOnStatus!;
+
+        container.dispose();
+
+        // Must not throw or mutate disposed notifier state.
+        onResult(
+          const SpeechRecognitionResultEvent(
+            recognizedWords: 'achieve',
+            isFinal: true,
+          ),
+        );
+        onStatus(SpeechRecognitionStatus.done);
+      },
+    );
+
+    test('configures extended listenFor and pauseFor specifically for Word Pronunciation', () async {
+      final speech = _CallbackRetainingSpeechService();
+      final container = makeContainer(speech: speech);
+      final controller = container.read(speakingSessionProvider.notifier);
+
+      await controller.startSingleExercise(
+        const SpeakingExercise(
+          id: 'w_durations',
+          type: SpeakingExerciseType.wordPronunciation,
+          difficulty: LearningLevel.beginner,
+          title: 'fortuitous',
+          targetText: 'fortuitous',
+          instruction: 'Say the word.',
+          wordId: 'word_200',
+        ),
+      );
+      await controller.startListening();
+      expect(speech.capturedListenFor, const Duration(seconds: 25));
+      expect(speech.capturedPauseFor, const Duration(seconds: 5));
+
+      await controller.cancelListening();
+
+      await controller.startSingleExercise(
+        const SpeakingExercise(
+          id: 's_durations',
+          type: SpeakingExerciseType.sentenceSpeaking,
+          difficulty: LearningLevel.intermediate,
+          title: 'concise',
+          targetText: 'Keep it concise.',
+          instruction: 'Read aloud.',
+          wordId: 'word_002',
+        ),
+      );
+      await controller.startListening();
+      expect(speech.capturedListenFor, const Duration(seconds: 15));
+      expect(speech.capturedPauseFor, const Duration(seconds: 3));
+    });
+
+    test('transitions to processing on notListening and accepts delayed final transcript', () async {
+      final speech = _CallbackRetainingSpeechService();
+      final container = makeContainer(speech: speech);
+      final controller = container.read(speakingSessionProvider.notifier);
+
+      await controller.startSingleExercise(
+        const SpeakingExercise(
+          id: 'w_pause_then_final',
+          type: SpeakingExerciseType.wordPronunciation,
+          difficulty: LearningLevel.beginner,
+          title: 'achieve',
+          targetText: 'achieve',
+          instruction: 'Say the word.',
+          wordId: 'word_001',
+        ),
+      );
+
+      await controller.startListening();
+      speech.emitPartial('ach');
+      // Android emits notListening after onEndOfSpeech before onResults.
+      speech.capturedOnStatus!(SpeechRecognitionStatus.notListening);
+
+      final midState = container.read(speakingSessionProvider);
+      expect(midState.phase, SpeakingSessionPhase.processing);
+      expect(midState.partialTranscription, 'ach');
+      expect(midState.finalTranscription, isEmpty);
+      expect(midState.comparison, isNull);
+
+      // Delayed final transcript arrives and is accepted cleanly.
+      speech.capturedOnResult!(
+        const SpeechRecognitionResultEvent(
+          recognizedWords: 'achieve',
+          isFinal: true,
+        ),
+      );
+      final finalState = container.read(speakingSessionProvider);
+      expect(finalState.phase, SpeakingSessionPhase.resultAvailable);
+      expect(finalState.finalTranscription, 'achieve');
+      expect(
+        finalState.comparison?.status,
+        TranscriptionComparisonStatus.matched,
+      );
+
+      // Subsequent done callback cannot clear or alter the valid final result.
+      speech.capturedOnStatus!(SpeechRecognitionStatus.done);
+      final afterDone = container.read(speakingSessionProvider);
+      expect(afterDone.finalTranscription, 'achieve');
+      expect(
+        afterDone.comparison?.status,
+        TranscriptionComparisonStatus.matched,
+      );
+    });
+
+    testWidgets(
+      'recovers partial transcript "combine" after explicit stop when no final callback arrives',
+      (tester) async {
+        final speech = _CallbackRetainingSpeechService();
+        final container = makeContainer(speech: speech);
+        final controller = container.read(speakingSessionProvider.notifier);
+
+        await controller.startSingleExercise(
+          const SpeakingExercise(
+            id: 'w_combine_stop',
+            type: SpeakingExerciseType.wordPronunciation,
+            difficulty: LearningLevel.beginner,
+            title: 'combine',
+            targetText: 'combine',
+            instruction: 'Say the word.',
+            wordId: 'word_combine',
+          ),
+        );
+
+        await controller.startListening();
+        speech.emitPartial('combine');
+        await controller.stopListening();
+
+        final processingState = container.read(speakingSessionProvider);
+        expect(processingState.phase, SpeakingSessionPhase.processing);
+        expect(processingState.partialTranscription, 'combine');
+        expect(processingState.finalTranscription, isEmpty);
+
+        // Advance past the bounded processing timeout with no final callback.
+        await tester.pump(const Duration(seconds: 5));
+
+        final recovered = container.read(speakingSessionProvider);
+        expect(recovered.phase, SpeakingSessionPhase.resultAvailable);
+        expect(recovered.finalTranscription, 'combine');
+        expect(recovered.receivedFinalResult, isFalse);
+        expect(recovered.usedPartialFallback, isTrue);
+        expect(
+          recovered.completionReason,
+          RecognitionCompletionReason.partialFallback,
+        );
+        expect(
+          recovered.comparison?.status,
+          TranscriptionComparisonStatus.matched,
+        );
+        expect(recovered.comparison?.headline, 'Transcription matched');
+
+        // Retry must clear previous partial and fallback metadata completely.
+        await controller.retryCurrent();
+        final retried = container.read(speakingSessionProvider);
+        expect(retried.phase, SpeakingSessionPhase.ready);
+        expect(retried.partialTranscription, isEmpty);
+        expect(retried.finalTranscription, isEmpty);
+        expect(retried.receivedFinalResult, isFalse);
+        expect(retried.usedPartialFallback, isFalse);
+        expect(retried.completionReason, RecognitionCompletionReason.none);
+        expect(retried.comparison, isNull);
+      },
+    );
+
+    testWidgets(
+      'prefers genuine final transcript over partial transcript for "combine" and "combines"',
+      (tester) async {
+        final speech = _CallbackRetainingSpeechService();
+        final container = makeContainer(speech: speech);
+        final controller = container.read(speakingSessionProvider.notifier);
+
+        await controller.startSingleExercise(
+          const SpeakingExercise(
+            id: 'w_combine_final',
+            type: SpeakingExerciseType.wordPronunciation,
+            difficulty: LearningLevel.beginner,
+            title: 'combine',
+            targetText: 'combine',
+            instruction: 'Say the word.',
+            wordId: 'word_combine',
+          ),
+        );
+
+        // Partial "combine" followed by final "combine" -> genuine final match.
+        await controller.startListening();
+        speech.emitPartial('combine');
+        speech.capturedOnStatus!(SpeechRecognitionStatus.done);
+        expect(
+          container.read(speakingSessionProvider).phase,
+          SpeakingSessionPhase.processing,
+        );
+        speech.capturedOnResult!(
+          const SpeechRecognitionResultEvent(
+            recognizedWords: 'combine',
+            isFinal: true,
+          ),
+        );
+        final matched = container.read(speakingSessionProvider);
+        expect(matched.phase, SpeakingSessionPhase.resultAvailable);
+        expect(matched.finalTranscription, 'combine');
+        expect(matched.receivedFinalResult, isTrue);
+        expect(matched.usedPartialFallback, isFalse);
+        expect(
+          matched.completionReason,
+          RecognitionCompletionReason.finalResult,
+        );
+        expect(
+          matched.comparison?.status,
+          TranscriptionComparisonStatus.matched,
+        );
+
+        // Partial "combine" followed by final "combines" -> final wins (differs).
+        await controller.retryCurrent();
+        await controller.startListening();
+        speech.emitPartial('combine');
+        speech.capturedOnResult!(
+          const SpeechRecognitionResultEvent(
+            recognizedWords: 'combines',
+            isFinal: true,
+          ),
+        );
+        final differs = container.read(speakingSessionProvider);
+        expect(differs.finalTranscription, 'combines');
+        expect(differs.receivedFinalResult, isTrue);
+        expect(differs.usedPartialFallback, isFalse);
+        expect(
+          differs.comparison?.status,
+          TranscriptionComparisonStatus.differs,
+        );
+      },
+    );
+
+    testWidgets(
+      'waits briefly on done and recovers partial transcript if no final result arrives',
+      (tester) async {
+        final speech = _CallbackRetainingSpeechService();
+        final container = makeContainer(speech: speech);
+        final controller = container.read(speakingSessionProvider.notifier);
+
+        await controller.startSingleExercise(
+          const SpeakingExercise(
+            id: 'w_no_final',
+            type: SpeakingExerciseType.wordPronunciation,
+            difficulty: LearningLevel.beginner,
+            title: 'gregarious',
+            targetText: 'gregarious',
+            instruction: 'Say the word.',
+            wordId: 'word_210',
+          ),
+        );
+
+        await controller.startListening();
+        speech.emitPartial('greg');
+        speech.capturedOnStatus!(SpeechRecognitionStatus.done);
+
+        // Still processing during the short grace window for late final results.
+        expect(
+          container.read(speakingSessionProvider).phase,
+          SpeakingSessionPhase.processing,
+        );
+        expect(
+          container.read(speakingSessionProvider).partialTranscription,
+          'greg',
+        );
+
+        // After grace window expires, recovers "greg" as partial fallback.
+        await tester.pump(const Duration(milliseconds: 600));
+
+        final resultState = container.read(speakingSessionProvider);
+        expect(resultState.phase, SpeakingSessionPhase.resultAvailable);
+        expect(resultState.finalTranscription, 'greg');
+        expect(resultState.receivedFinalResult, isFalse);
+        expect(resultState.usedPartialFallback, isTrue);
+        expect(
+          resultState.completionReason,
+          RecognitionCompletionReason.partialFallback,
+        );
+        expect(
+          resultState.comparison?.status,
+          TranscriptionComparisonStatus.differs,
+        );
+      },
+    );
+
+    test('does not convert genuine recognition error into partial fallback recovery', () async {
+      final speech = _CallbackRetainingSpeechService();
+      final container = makeContainer(speech: speech);
+      final controller = container.read(speakingSessionProvider.notifier);
+
+      await controller.startSingleExercise(
+        const SpeakingExercise(
+          id: 'w_combine_err',
+          type: SpeakingExerciseType.wordPronunciation,
+          difficulty: LearningLevel.beginner,
+          title: 'combine',
+          targetText: 'combine',
+          instruction: 'Say the word.',
+          wordId: 'word_combine',
+        ),
+      );
+
+      await controller.startListening();
+      speech.emitPartial('combine');
+      speech.emitError(
+        SpeechRecognitionErrorKind.network,
+        'Speech recognition requires a network connection.',
+      );
+
+      final errorState = container.read(speakingSessionProvider);
+      expect(errorState.phase, SpeakingSessionPhase.error);
+      expect(errorState.usedPartialFallback, isFalse);
+      expect(errorState.comparison, isNull);
+      expect(
+        errorState.errorMessage,
+        'Speech recognition requires a network connection.',
+      );
+    });
+
+    test('recovers partial transcript on noSpeech or empty final result, shows noSpeech when both empty', () async {
+      final speech = _CallbackRetainingSpeechService();
+      final container = makeContainer(speech: speech);
+      final controller = container.read(speakingSessionProvider.notifier);
+
+      await controller.startSingleExercise(
+        const SpeakingExercise(
+          id: 'w_combine_empty',
+          type: SpeakingExerciseType.wordPronunciation,
+          difficulty: LearningLevel.beginner,
+          title: 'combine',
+          targetText: 'combine',
+          instruction: 'Say the word.',
+          wordId: 'word_combine',
+        ),
+      );
+
+      // Empty final after valid partial "combine" recovers "combine".
+      await controller.startListening();
+      speech.emitPartial('combine');
+      speech.capturedOnResult!(
+        const SpeechRecognitionResultEvent(recognizedWords: '', isFinal: true),
+      );
+      final recoveredFromEmptyFinal = container.read(speakingSessionProvider);
+      expect(recoveredFromEmptyFinal.finalTranscription, 'combine');
+      expect(recoveredFromEmptyFinal.usedPartialFallback, isTrue);
+      expect(recoveredFromEmptyFinal.receivedFinalResult, isFalse);
+
+      // Trailing empty partial must not erase valid partial "combine".
+      await controller.retryCurrent();
+      await controller.startListening();
+      speech.emitPartial('combine');
+      speech.emitPartial('   ');
+      expect(
+        container.read(speakingSessionProvider).partialTranscription,
+        'combine',
+      );
+      speech.emitError(SpeechRecognitionErrorKind.noSpeech, 'No speech.');
+      final recoveredFromNoSpeech = container.read(speakingSessionProvider);
+      expect(recoveredFromNoSpeech.finalTranscription, 'combine');
+      expect(recoveredFromNoSpeech.usedPartialFallback, isTrue);
+
+      // Neither partial nor final -> honest Speech not recognized.
+      await controller.retryCurrent();
+      await controller.startListening();
+      speech.capturedOnStatus!(SpeechRecognitionStatus.done);
+      final emptyState = container.read(speakingSessionProvider);
+      expect(emptyState.phase, SpeakingSessionPhase.resultAvailable);
+      expect(emptyState.finalTranscription, isEmpty);
+      expect(emptyState.usedPartialFallback, isFalse);
+      expect(emptyState.completionReason, RecognitionCompletionReason.noSpeech);
+      expect(
+        emptyState.comparison?.status,
+        TranscriptionComparisonStatus.empty,
+      );
+      expect(emptyState.comparison?.headline, 'Speech not recognized');
+    });
+
+    test(
+      'returns to listening if recognizer restarts after notListening',
+      () async {
+        final speech = _CallbackRetainingSpeechService();
+        final container = makeContainer(speech: speech);
+        final controller = container.read(speakingSessionProvider.notifier);
+
+        await controller.startSingleExercise(
+          const SpeakingExercise(
+            id: 'w_restart',
+            type: SpeakingExerciseType.wordPronunciation,
+            difficulty: LearningLevel.beginner,
+            title: 'admonish',
+            targetText: 'admonish',
+            instruction: 'Say the word.',
+            wordId: 'word_220',
+          ),
+        );
+
+        await controller.startListening();
+        speech.capturedOnStatus!(SpeechRecognitionStatus.notListening);
+        expect(
+          container.read(speakingSessionProvider).phase,
+          SpeakingSessionPhase.processing,
+        );
+
+        speech.capturedOnStatus!(SpeechRecognitionStatus.listening);
+        expect(
+          container.read(speakingSessionProvider).phase,
+          SpeakingSessionPhase.listening,
+        );
+      },
+    );
   });
+}
+
+class _CallbackRetainingSpeechService extends FakeSpeechRecognitionService {
+  SpeechResultCallback? capturedOnResult;
+  SpeechErrorCallback? capturedOnError;
+  SpeechStatusCallback? capturedOnStatus;
+  Duration? capturedListenFor;
+  Duration? capturedPauseFor;
+
+  @override
+  Future<void> startListening({
+    required SpeechResultCallback onResult,
+    required SpeechErrorCallback onError,
+    required SpeechStatusCallback onStatus,
+    Duration listenFor = const Duration(seconds: 15),
+    Duration pauseFor = const Duration(seconds: 3),
+    String? localeId,
+    bool useDictationMode = false,
+  }) async {
+    capturedOnResult = onResult;
+    capturedOnError = onError;
+    capturedOnStatus = onStatus;
+    capturedListenFor = listenFor;
+    capturedPauseFor = pauseFor;
+    await super.startListening(
+      onResult: onResult,
+      onError: onError,
+      onStatus: onStatus,
+      listenFor: listenFor,
+      pauseFor: pauseFor,
+      localeId: localeId,
+    );
+  }
 }

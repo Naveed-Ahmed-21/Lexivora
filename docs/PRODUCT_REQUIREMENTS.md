@@ -1,10 +1,10 @@
-# Product Requirements — Lexivora
+# Product Requirements — Articulation
 
 ## 1. Product summary
 
-Lexivora helps English learners build practical vocabulary and speaking confidence in short daily sessions. Target audience: **everyone**, including students, job seekers, working professionals, and general English learners across **beginner to advanced** proficiency levels.
+Articulation helps English learners build practical vocabulary and speaking confidence in short daily sessions. Target audience: **everyone**, including students, job seekers, working professionals, and general English learners across **beginner to advanced** proficiency levels.
 
-**Product promise:** Learn words. Find your voice.
+**Product subtitle:** English Vocabulary & Speaking Practice
 
 **Design direction:** Premium, minimal, modern, accessible, and consistent across all screens.
 
@@ -73,7 +73,7 @@ Lexivora helps English learners build practical vocabulary and speaking confiden
 - Persist session attempts, scores, and timestamps.
 
 ### 3.7 Speaking practice *(Implemented locally in Task 05; physical-device testing pending)*
-- Include word pronunciation practice (reusing the 300-word vocabulary library), sentence speaking (using verified vocabulary example sentences), and 10 curated everyday open-ended conversation prompts.
+- Include word pronunciation practice (reusing the curated 1,000-word vocabulary library), sentence speaking (using verified vocabulary example sentences), and 10 curated everyday open-ended conversation prompts.
 - Request microphone/speech permissions with clear recovery states when denied or unavailable.
 - Let users listen via existing device TTS (`TtsService`), start/stop/cancel recognition, view live partial transcripts, retry exercises, and review persisted speaking history.
 - Compare recognized transcripts deterministically after normalizing capitalization, whitespace, quotes, and basic punctuation while preserving meaningful word differences.
@@ -82,6 +82,8 @@ Lexivora helps English learners build practical vocabulary and speaking confiden
 - Persist speaking attempts locally via `SharedPreferences` without storing raw microphone audio.
 - Integrate speaking metrics (sessions completed, attempts, words practiced, transcription match rate) into the Progress Dashboard **separately** from quiz accuracy.
 - Clearly distinguish speech recognition (transcription) from genuine pronunciation assessment. Do not claim phoneme-level accuracy, accent accuracy, fluency scores, or pronunciation scoring.
+- **Speaking feedback (Task 06J):** For word and sentence exercises, provide deterministic sequence-aligned transcript feedback (`matched`, `missing`, `substituted`, `extra` words) and recognized-word coverage (`correct / expected * 100`, thresholds: high `>= 85%`, partial `>= 50%`, low `< 50%`). Measure active listening duration and calculate approximate speaking pace (`WPM = recognizedWordCount / (durationMs / 60000.0)`) only for positive durations `>= 1.5s` on multi-word sentence/conversation exercises. Open-ended conversation exercises never run exact-match scoring. Clearly disclose that phoneme accuracy, word stress, intonation, and speaker confidence are **not** measured by device STT.
+- **Structured speaking modes (Task 06K):** Curated offline self-practice prompts (**65 total**, **not** AI roleplays): **Daily Conversation** (`15`), **Interview Practice** (`15`, bulleted talking points without memorized scripts), **Meeting Practice** (`15`), and **One-Minute Speaking** (`20`, 60-second active-listening target timer supporting early or manual stop without claiming continuous speech). Difficulty filtering supports Beginner, Intermediate, and Advanced without altering the learner's global preference.
 
 ### 3.8 Progress and streaks *(Daily learned count implemented locally; full history/streaks planned)*
 - Track completed words, spaced-repetition reviews, quiz attempts, speaking sessions, and daily activity.
@@ -152,3 +154,34 @@ A feature is accepted only when:
 ## 7. Requirement ambiguity
 
 The supplied assignment's first page says 5 words daily while the second page says 10. For this project, implement 10 words daily because the detailed deliverable page and stated app goal specify 10. If the employer clarifies otherwise, update this document before changing implementation.
+
+## 8. Authentication, Account Lifecycle & Content Quality (Task 11)
+
+- **Registration (`AccountScreen`):** Requires Name, Email, Password, Re-enter Password, and an unchecked-by-default checkbox (`"I agree to the Terms and Conditions and Privacy Policy."`) with clickable legal links. Trims Name and Email only; never trims or modifies passwords. Both password fields start hidden with independent show/hide controls. Submit is disabled until terms are accepted and re-validated on submission.
+- **Login (`AccountScreen`):** Email and Password with show/hide control (hidden by default), visible Forgot Password action, and clickable Terms and Conditions and Privacy Policy links. Does not force re-acceptance on every login.
+- **Password reset:** Validates email format first, requests reset through the auth repository, handles network/rate-limit errors cleanly, and never reveals whether an email belongs to an existing account. Distinguishes between a *requested* reset email and verified end-to-end inbox delivery.
+- **Logout & multi-account lifecycle:** Clears auth state, clears form controllers, resets registration mode/checkbox/visibility flags, resets account-scoped migration loading/status/errors, invalidates pending async operations, preserves all local learning records, and returns the user to the guest `Today` screen via stack replacement so Back cannot revisit a stale authenticated view.
+- **Vocabulary synonyms & antonyms:** Only genuinely accurate, relevant relationships are included. Legitimately unavailable fields stay empty without invented entries, and `WordDetailScreen` omits empty `Synonyms`/`Antonyms` sections cleanly. See [TASK_11_VOCABULARY_CONTENT_AUDIT.md](TASK_11_VOCABULARY_CONTENT_AUDIT.md).
+
+## 9. Multi-User Data Isolation, Auth Entry & Cloud Restoration (Task 12)
+
+- **Identity isolation:** Guest (`guest:<id>`), Account A (`user:<uidA>`), and Account B (`user:<uidB>`) store all learning records, history, streaks, achievements, preferences, and recommendation dismissals in strictly isolated namespaces.
+- **Authentication entry screen (`/auth`):** Shown on first launch with no active session, after logout, and when leaving guest mode. Offers **Continue as Guest**, **Log In**, **Create Account**, and legal links.
+- **Logout destination:** Successful logout clears active user state, keeps cloud backup intact, and replaces the navigation stack to `/auth`.
+- **One-time guest claim:** Guest progress is never merged automatically on sign-in. Merging requires explicit user confirmation and verified upload, retires the guest session, and prevents any second account from claiming the same guest ID.
+- **Cloud restoration:** Returning accounts hydrate their own UID-scoped cloud records before rendering `Today`, distinguishing `authLoading`, `dataLoading`, `ready`, and `failed`.
+- **Forgot password UX:** Displays `"If an account matches that email address, a password reset link has been requested. Please check your inbox and spam/junk folder."`
+- **Publisher/contact details:** Terms and Conditions lists `Naveed Ahmed K` and clickable `naveedahmedk06@gmail.com`. See [TASK_12_MULTI_USER_DATA_ISOLATION_AUDIT.md](TASK_12_MULTI_USER_DATA_ISOLATION_AUDIT.md).
+
+## 10. Speaking Pace Bands, Typed Roleplay & One-Minute Topics (Task 13)
+
+- **One-Minute Speaking:** 33 curated topics across Beginner, Intermediate, and Advanced with a 60-second active listening countdown, early stop, permission/unavailable handling, transcript view, and completion summary.
+- **Estimated speaking pace & delivery:** Shows listening duration, words heard, approximate WPM (only for multi-word exercises `>= 1.5s`), qualitative pace band (`Slow / deliberate`, `Steady pace`, `Brisk pace`, `Very fast`), and honest guidance. Phoneme accuracy, word stress, and intonation remain explicitly unmeasured.
+- **Structured offline roleplay:** 72 scripted scenarios across Daily Conversation, Interview Practice, and Meeting Practice supporting **both speech recognition and typed responses**, clearly disclosed as scripted self-practice (not AI-powered). See [TASK_13_ARTICULATION_AND_SPEAKING_AUDIT.md](TASK_13_ARTICULATION_AND_SPEAKING_AUDIT.md).
+
+## 11. Deployable AI Backend & Seamless AI Practice (Tasks 15–16)
+
+- **No API key required for standard users:** When configured with the deployed Cloudflare Worker (`AI_ENABLED=true` + HTTPS `LEXIVORA_AI_WORKER_URL`), AI roleplay (Daily Conversation, Interview Practice, Meeting Practice) and AI language feedback route automatically through the Worker using the server-side `GROQ_API_KEY` secret. Signed-in learners can use AI immediately without visiting AI Settings.
+- **Guest sign-in prompt:** When the Worker is enabled and a learner is in guest mode, the UI clearly asks them to sign in (never requesting an API key) or continue with offline scripted practice.
+- **Optional advanced BYOK & offline fallback:** When a build has no Worker URL configured, learners can still use all offline features immediately, or optionally supply their own free Groq API key encrypted on-device.
+- **Honest AI disclosure:** AI feedback analyzes text transcripts only (grammar, sentence structure, vocabulary, clarity, relevance, improved phrasing). Phoneme-level pronunciation scoring, stress detection, and intonation analysis remain explicitly unavailable within a ₹0 budget. See [AI_BACKEND_DEPLOYMENT.md](AI_BACKEND_DEPLOYMENT.md).

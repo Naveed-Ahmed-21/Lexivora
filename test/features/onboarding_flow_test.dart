@@ -77,8 +77,11 @@ void main() {
         ),
       );
 
-      expect(find.text('Lexivora'), findsOneWidget);
-      expect(find.text('Learn words. Find your voice.'), findsOneWidget);
+      expect(find.text('Articulation'), findsOneWidget);
+      expect(
+        find.text('English Vocabulary & Speaking Practice'),
+        findsOneWidget,
+      );
 
       await tester.pump(AppMotion.splashDelay);
       await tester.pumpAndSettle();

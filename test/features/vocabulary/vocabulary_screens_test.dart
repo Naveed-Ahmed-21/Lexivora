@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:lexivora/app/app.dart';
 import 'package:lexivora/app/theme/app_spacing.dart';
 import 'package:lexivora/core/errors/app_failure.dart';
+import 'package:lexivora/features/vocabulary/presentation/widgets/word_card.dart';
 import 'package:lexivora/shared/providers/app_providers.dart';
 
 import '../../fakes/fake_services.dart';
@@ -42,6 +43,11 @@ void main() {
         expect(find.text('Today for Asha'), findsOneWidget);
         expect(find.text('0'), findsOneWidget);
         expect(find.text('of 10 learned'), findsOneWidget);
+        await tester.scrollUntilVisible(
+          find.text('10 words selected for today'),
+          200,
+          scrollable: find.byType(Scrollable).first,
+        );
         expect(find.text('10 words selected for today'), findsOneWidget);
 
         // Today, Vocabulary, and Practice tabs exist.
@@ -65,12 +71,15 @@ void main() {
         await tester.pump(AppMotion.splashDelay);
         await tester.pumpAndSettle();
 
-        // Scroll slightly to make sure the first word card is visible and tap it.
-        final firstWordCard = find.text('10 words selected for today');
-        await tester.ensureVisible(firstWordCard);
+        // Scroll down to make sure the first word card is built and visible.
+        await tester.scrollUntilVisible(
+          find.byType(WordCard),
+          200,
+          scrollable: find.byType(Scrollable).first,
+        );
         await tester.pumpAndSettle();
 
-        await tester.tap(find.byType(InkWell).first);
+        await tester.tap(find.byType(WordCard).first);
         await tester.pumpAndSettle();
 
         expect(find.text('Definition'), findsOneWidget);
@@ -95,7 +104,11 @@ void main() {
 
         await tester.tap(find.byTooltip('Back'));
         await tester.pumpAndSettle();
-        await tester.drag(find.byType(ListView), const Offset(0, 400));
+        await tester.scrollUntilVisible(
+          find.text('of 10 learned'),
+          -200,
+          scrollable: find.byType(Scrollable).first,
+        );
         await tester.pumpAndSettle();
         expect(find.text('1'), findsOneWidget);
         expect(find.text('of 10 learned'), findsOneWidget);
@@ -121,11 +134,18 @@ void main() {
         await tester.pumpAndSettle();
         expect(find.text('nuance'), findsOneWidget);
 
+        // Select the row, then open full word details from the bottom panel.
         await tester.tap(find.text('nuance'));
         await tester.pumpAndSettle();
+        expect(find.text('View details'), findsOneWidget);
+
+        await tester.tap(find.text('View details'));
+        await tester.pumpAndSettle();
+        expect(find.text('Synonyms'), findsOneWidget);
+        expect(find.text('Antonyms'), findsNothing);
         expect(
           find.text('No direct antonyms listed for this entry.'),
-          findsOneWidget,
+          findsNothing,
         );
 
         await tester.tap(find.byTooltip('Back'));

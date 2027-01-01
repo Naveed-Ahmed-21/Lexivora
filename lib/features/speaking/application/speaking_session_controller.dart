@@ -8,9 +8,16 @@ import '../../../core/services/speech_recognition_service.dart';
 import '../../../core/services/tts_service.dart';
 import '../../../core/utils/date_key.dart';
 import '../../../shared/providers/app_providers.dart';
+import '../../practice/application/achievement_providers.dart';
+import '../../practice/application/streak_challenge_providers.dart';
+import '../../practice/application/vocabulary_exposure_providers.dart';
+import '../../practice/domain/achievements_and_weekly.dart';
 import '../../practice/domain/learning_level.dart';
+import '../../practice/domain/vocabulary_exposure.dart';
 import '../../vocabulary/domain/vocabulary_word.dart';
+import '../domain/speaking_feedback.dart';
 import '../domain/speaking_models.dart';
+import '../domain/structured_speaking_mode.dart';
 import 'speaking_providers.dart';
 
 /// Explicit lifecycle phases for an active speaking practice session.
@@ -26,22 +33,41 @@ enum SpeakingSessionPhase {
   completed,
 }
 
+/// Identifies which reference audio control owns active TTS playback within
+/// a speaking session.
+enum SpeakingPlaybackSource { sentence, targetWord }
+
+/// Explicit reason a speaking recognition attempt finished.
+enum RecognitionCompletionReason {
+  none,
+  finalResult,
+  partialFallback,
+  noSpeech,
+}
+
 /// Immutable state snapshot for an active or completed speaking session.
 class SpeakingSessionState {
   SpeakingSessionState({
     this.phase = SpeakingSessionPhase.initial,
     this.sessionId = '',
     this.exerciseType = SpeakingExerciseType.wordPronunciation,
+    this.structuredMode,
     this.learningLevel = LearningLevel.intermediate,
     List<SpeakingExercise> exercises = const [],
     this.currentIndex = 0,
     this.partialTranscription = '',
     this.finalTranscription = '',
+    this.receivedFinalResult = false,
+    this.usedPartialFallback = false,
+    this.completionReason = RecognitionCompletionReason.none,
     this.comparison,
+    this.feedback,
+    this.listeningDuration,
+    this.elapsedListeningSeconds = 0,
     this.retryCount = 0,
     List<SpeakingAttempt> sessionAttempts = const [],
     this.isSaving = false,
-    this.isTtsPlaying = false,
+    this.activePlayback,
     this.errorMessage,
     this.saveErrorMessage,
     this.ttsErrorMessage,
@@ -52,20 +78,38 @@ class SpeakingSessionState {
   final SpeakingSessionPhase phase;
   final String sessionId;
   final SpeakingExerciseType exerciseType;
+  final StructuredSpeakingMode? structuredMode;
   final LearningLevel learningLevel;
   final List<SpeakingExercise> exercises;
   final int currentIndex;
   final String partialTranscription;
   final String finalTranscription;
+  final bool receivedFinalResult;
+  final bool usedPartialFallback;
+  final RecognitionCompletionReason completionReason;
   final TranscriptionComparisonResult? comparison;
+  final SpeakingFeedback? feedback;
+  final Duration? listeningDuration;
+  final int elapsedListeningSeconds;
   final int retryCount;
   final List<SpeakingAttempt> sessionAttempts;
   final bool isSaving;
-  final bool isTtsPlaying;
+  final SpeakingPlaybackSource? activePlayback;
   final String? errorMessage;
   final String? saveErrorMessage;
   final String? ttsErrorMessage;
   final bool currentAttemptSaved;
+
+  /// Whether any reference TTS audio is currently active.
+  bool get isTtsPlaying => activePlayback != null;
+
+  /// Whether sentence/sample reference audio is currently active.
+  bool get isSentenceTtsPlaying =>
+      activePlayback == SpeakingPlaybackSource.sentence;
+
+  /// Whether target-word reference audio is currently active.
+  bool get isTargetWordTtsPlaying =>
+      activePlayback == SpeakingPlaybackSource.targetWord;
 
   SpeakingExercise? get currentExercise {
     if (exercises.isEmpty ||
@@ -77,6 +121,31 @@ class SpeakingSessionState {
   }
 
   int get totalExercises => exercises.length;
+
+  int? get activeTargetDurationSeconds =>
+      currentExercise?.targetDurationSeconds;
+
+  bool get isTimedOneMinuteExercise =>
+      currentExercise?.structuredMode ==
+          StructuredSpeakingMode.oneMinuteSpeaking &&
+      activeTargetDurationSeconds != null;
+
+  int? get remainingTargetSeconds {
+    final target = activeTargetDurationSeconds;
+    if (target == null) return null;
+    final rem = target - elapsedListeningSeconds;
+    return rem < 0 ? 0 : rem;
+  }
+
+  /// Whether active listening duration reached the exercise's target duration.
+  /// Never claims continuous speech for the entire interval.
+  bool get targetReached {
+    final target = activeTargetDurationSeconds;
+    if (target == null || target <= 0) return false;
+    final measured = listeningDuration;
+    if (measured != null && measured.inSeconds >= target) return true;
+    return elapsedListeningSeconds >= target;
+  }
 
   bool get isLastExercise =>
       exercises.isNotEmpty && currentIndex >= exercises.length - 1;
@@ -115,17 +184,28 @@ class SpeakingSessionState {
     SpeakingSessionPhase? phase,
     String? sessionId,
     SpeakingExerciseType? exerciseType,
+    StructuredSpeakingMode? structuredMode,
+    bool clearStructuredMode = false,
     LearningLevel? learningLevel,
     List<SpeakingExercise>? exercises,
     int? currentIndex,
     String? partialTranscription,
     String? finalTranscription,
+    bool? receivedFinalResult,
+    bool? usedPartialFallback,
+    RecognitionCompletionReason? completionReason,
     TranscriptionComparisonResult? comparison,
     bool clearComparison = false,
+    SpeakingFeedback? feedback,
+    bool clearFeedback = false,
+    Duration? listeningDuration,
+    bool clearListeningDuration = false,
+    int? elapsedListeningSeconds,
     int? retryCount,
     List<SpeakingAttempt>? sessionAttempts,
     bool? isSaving,
-    bool? isTtsPlaying,
+    SpeakingPlaybackSource? activePlayback,
+    bool clearActivePlayback = false,
     String? errorMessage,
     bool clearError = false,
     String? saveErrorMessage,
@@ -138,16 +218,30 @@ class SpeakingSessionState {
       phase: phase ?? this.phase,
       sessionId: sessionId ?? this.sessionId,
       exerciseType: exerciseType ?? this.exerciseType,
+      structuredMode: clearStructuredMode
+          ? null
+          : (structuredMode ?? this.structuredMode),
       learningLevel: learningLevel ?? this.learningLevel,
       exercises: exercises ?? this.exercises,
       currentIndex: currentIndex ?? this.currentIndex,
       partialTranscription: partialTranscription ?? this.partialTranscription,
       finalTranscription: finalTranscription ?? this.finalTranscription,
+      receivedFinalResult: receivedFinalResult ?? this.receivedFinalResult,
+      usedPartialFallback: usedPartialFallback ?? this.usedPartialFallback,
+      completionReason: completionReason ?? this.completionReason,
       comparison: clearComparison ? null : (comparison ?? this.comparison),
+      feedback: clearFeedback ? null : (feedback ?? this.feedback),
+      listeningDuration: clearListeningDuration
+          ? null
+          : (listeningDuration ?? this.listeningDuration),
+      elapsedListeningSeconds:
+          elapsedListeningSeconds ?? this.elapsedListeningSeconds,
       retryCount: retryCount ?? this.retryCount,
       sessionAttempts: sessionAttempts ?? this.sessionAttempts,
       isSaving: isSaving ?? this.isSaving,
-      isTtsPlaying: isTtsPlaying ?? this.isTtsPlaying,
+      activePlayback: clearActivePlayback
+          ? null
+          : (activePlayback ?? this.activePlayback),
       errorMessage: clearError ? null : (errorMessage ?? this.errorMessage),
       saveErrorMessage: clearSaveError
           ? null
@@ -165,8 +259,10 @@ class SpeakingSessionState {
 class SpeakingSessionController extends Notifier<SpeakingSessionState> {
   static final Random _secureRandom = Random.secure();
   static const Duration _processingTimeout = Duration(seconds: 5);
+  static const Duration _doneGraceWindow = Duration(milliseconds: 600);
 
   int _sessionGeneration = 0;
+  int _sessionSeedCounter = 0;
   int _exerciseGeneration = 0;
   int _listenGeneration = 0;
   int _ttsGeneration = 0;
@@ -174,7 +270,60 @@ class SpeakingSessionController extends Notifier<SpeakingSessionState> {
   int _latestStartAttemptGen = 0;
   Future<void>? _pendingTtsStop;
   String? _pendingAttemptId;
+  DateTime? _listenStartedAt;
+  Duration? _stoppedListeningDuration;
   Timer? _processingTimer;
+  Timer? _targetProgressTimer;
+
+  void _cancelTargetProgressTimer() {
+    _targetProgressTimer?.cancel();
+    _targetProgressTimer = null;
+  }
+
+  void _resetListeningTimer() {
+    _cancelTargetProgressTimer();
+    _listenStartedAt = null;
+    _stoppedListeningDuration = null;
+  }
+
+  void _markListeningStartedIfNeeded(int sessionGen, int exerciseGen, int gen) {
+    final alreadyStarted = _listenStartedAt != null;
+    _listenStartedAt ??= ref.read(clockProvider)();
+    if (!alreadyStarted &&
+        state.isTimedOneMinuteExercise &&
+        state.phase == SpeakingSessionPhase.listening) {
+      _cancelTargetProgressTimer();
+      _targetProgressTimer = Timer.periodic(const Duration(seconds: 1), (_) {
+        if (!ref.mounted ||
+            sessionGen != _sessionGeneration ||
+            exerciseGen != _exerciseGeneration ||
+            gen != _listenGeneration ||
+            state.phase != SpeakingSessionPhase.listening) {
+          _cancelTargetProgressTimer();
+          return;
+        }
+        final startedAt = _listenStartedAt;
+        if (startedAt == null) return;
+        final elapsed = ref.read(clockProvider)().difference(startedAt);
+        final seconds = elapsed.isNegative ? 0 : elapsed.inSeconds;
+        if (seconds != state.elapsedListeningSeconds) {
+          state = state.copyWith(elapsedListeningSeconds: seconds);
+        }
+      });
+    }
+  }
+
+  Duration? _captureElapsedListeningDuration() {
+    if (_stoppedListeningDuration != null) {
+      return _stoppedListeningDuration! > Duration.zero
+          ? _stoppedListeningDuration
+          : null;
+    }
+    final startedAt = _listenStartedAt;
+    if (startedAt == null) return null;
+    final elapsed = ref.read(clockProvider)().difference(startedAt);
+    return elapsed > Duration.zero ? elapsed : null;
+  }
 
   void _cancelProcessingTimer() {
     _processingTimer?.cancel();
@@ -187,6 +336,7 @@ class SpeakingSessionController extends Notifier<SpeakingSessionState> {
     final ttsService = ref.watch(ttsServiceProvider);
     ref.onDispose(() {
       _cancelProcessingTimer();
+      _resetListeningTimer();
       _sessionGeneration++;
       _exerciseGeneration++;
       _listenGeneration++;
@@ -233,13 +383,20 @@ class SpeakingSessionController extends Notifier<SpeakingSessionState> {
     final sessionGen = ++_sessionGeneration;
     _exerciseGeneration++;
     _pendingAttemptId = null;
+    _resetListeningTimer();
     await cleanupActiveMedia();
     if (!ref.mounted || sessionGen != _sessionGeneration) return;
 
     final now = ref.read(clockProvider)();
     final dateKey = DateKey.fromLocalDate(now);
-    final seedKey = 'speaking_${type.key}_${dateKey}_${preferredLevel.name}';
+    final seedNonce =
+        '${++_sessionSeedCounter}_${_secureRandom.nextInt(1 << 20)}';
+    final seedKey =
+        'speaking_${type.key}_${dateKey}_${preferredLevel.name}_$seedNonce';
     final generator = ref.read(speakingExerciseGeneratorProvider);
+    final exposureNotifier = ref.read(vocabularyExposureProvider.notifier);
+    final exposureRecords = ref.read(vocabularyExposureProvider);
+    final dueWordIds = exposureNotifier.readDueOrOverdueWordIds();
 
     final exercises = switch (type) {
       SpeakingExerciseType.wordPronunciation => generator.generateWordExercises(
@@ -247,6 +404,9 @@ class SpeakingSessionController extends Notifier<SpeakingSessionState> {
         preferredLevel: preferredLevel,
         seedKey: seedKey,
         maxCount: maxCount,
+        exposureRecords: exposureRecords,
+        now: now,
+        dueWordIds: dueWordIds,
       ),
       SpeakingExerciseType.sentenceSpeaking =>
         generator.generateSentenceExercises(
@@ -254,10 +414,16 @@ class SpeakingSessionController extends Notifier<SpeakingSessionState> {
           preferredLevel: preferredLevel,
           seedKey: seedKey,
           maxCount: maxCount,
+          exposureRecords: exposureRecords,
+          now: now,
+          dueWordIds: dueWordIds,
         ),
       SpeakingExerciseType.conversation => generator.getConversationExercises(
         preferredLevel: preferredLevel,
         maxCount: maxCount,
+        seedKey: seedKey,
+        exposureRecords: exposureRecords,
+        now: now,
       ),
     };
 
@@ -271,11 +437,94 @@ class SpeakingSessionController extends Notifier<SpeakingSessionState> {
       return;
     }
 
+    final sessionId = _generateId('ss_${type.key}', now);
+    final exposureActivity = _exposureActivityFor(type);
+    exposureNotifier.recordSessionStarted(
+      itemIds: exercises.map((e) => e.wordId ?? e.id),
+      activityType: exposureActivity,
+      now: now,
+      sessionId: sessionId,
+    );
+
     state = SpeakingSessionState(
       phase: SpeakingSessionPhase.ready,
-      sessionId: _generateId('ss_${type.key}', now),
+      sessionId: sessionId,
       exerciseType: type,
       learningLevel: preferredLevel,
+      exercises: exercises,
+    );
+  }
+
+  static ExposureActivityType _exposureActivityFor(SpeakingExerciseType type) {
+    return switch (type) {
+      SpeakingExerciseType.wordPronunciation =>
+        ExposureActivityType.wordPronunciation,
+      SpeakingExerciseType.sentenceSpeaking =>
+        ExposureActivityType.sentenceSpeaking,
+      SpeakingExerciseType.conversation => ExposureActivityType.conversation,
+    };
+  }
+
+  /// Starts a session for a curated [StructuredSpeakingMode] reusing the exact
+  /// same recognition lifecycle, exposure tracking, feedback, and persistence.
+  Future<void> startStructuredSession({
+    required StructuredSpeakingMode mode,
+    required LearningLevel preferredLevel,
+    LearningLevel? levelFilter,
+    int maxCount = 5,
+  }) async {
+    final sessionGen = ++_sessionGeneration;
+    _exerciseGeneration++;
+    _pendingAttemptId = null;
+    _resetListeningTimer();
+    await cleanupActiveMedia();
+    if (!ref.mounted || sessionGen != _sessionGeneration) return;
+
+    final now = ref.read(clockProvider)();
+    final dateKey = DateKey.fromLocalDate(now);
+    final seedNonce =
+        '${++_sessionSeedCounter}_${_secureRandom.nextInt(1 << 20)}';
+    final seedKey =
+        'structured_${mode.key}_${dateKey}_${preferredLevel.name}_$seedNonce';
+    final generator = ref.read(speakingExerciseGeneratorProvider);
+    final exposureNotifier = ref.read(vocabularyExposureProvider.notifier);
+    final exposureRecords = ref.read(vocabularyExposureProvider);
+
+    final exercises = generator.getStructuredExercises(
+      mode: mode,
+      preferredLevel: preferredLevel,
+      levelFilter: levelFilter,
+      maxCount: maxCount,
+      seedKey: seedKey,
+      exposureRecords: exposureRecords,
+      now: now,
+    );
+
+    if (exercises.isEmpty) {
+      state = SpeakingSessionState(
+        phase: SpeakingSessionPhase.error,
+        exerciseType: SpeakingExerciseType.conversation,
+        structuredMode: mode,
+        learningLevel: levelFilter ?? preferredLevel,
+        errorMessage: 'No speaking exercises are available for this mode.',
+      );
+      return;
+    }
+
+    final sessionId = _generateId('ss_${mode.key}', now);
+    exposureNotifier.recordSessionStarted(
+      itemIds: exercises.map((e) => e.id),
+      activityType: ExposureActivityType.conversation,
+      now: now,
+      sessionId: sessionId,
+    );
+
+    state = SpeakingSessionState(
+      phase: SpeakingSessionPhase.ready,
+      sessionId: sessionId,
+      exerciseType: SpeakingExerciseType.conversation,
+      structuredMode: mode,
+      learningLevel: levelFilter ?? preferredLevel,
       exercises: exercises,
     );
   }
@@ -285,25 +534,54 @@ class SpeakingSessionController extends Notifier<SpeakingSessionState> {
     final sessionGen = ++_sessionGeneration;
     _exerciseGeneration++;
     _pendingAttemptId = null;
+    _resetListeningTimer();
     await cleanupActiveMedia();
     if (!ref.mounted || sessionGen != _sessionGeneration) return;
 
     final now = ref.read(clockProvider)();
+    final sessionId = _generateId(
+      'ss_${exercise.structuredMode?.key ?? exercise.type.key}',
+      now,
+    );
+    ref
+        .read(vocabularyExposureProvider.notifier)
+        .recordSessionStarted(
+          itemIds: [exercise.wordId ?? exercise.id],
+          activityType: _exposureActivityFor(exercise.type),
+          now: now,
+          sessionId: sessionId,
+        );
     state = SpeakingSessionState(
       phase: SpeakingSessionPhase.ready,
-      sessionId: _generateId('ss_${exercise.type.key}', now),
+      sessionId: sessionId,
       exerciseType: exercise.type,
+      structuredMode: exercise.structuredMode,
       learningLevel: exercise.difficulty,
       exercises: [exercise],
     );
   }
 
-  /// Plays or stops the reference pronunciation using the existing [TtsService].
-  Future<void> toggleReferenceTts() async {
+  /// Plays, switches, or stops reference pronunciation using the existing
+  /// [TtsService] under a single active playback identity.
+  Future<void> toggleReferenceTts({
+    SpeakingPlaybackSource? source,
+    String? overrideText,
+  }) async {
     final exercise = state.currentExercise;
     if (exercise == null) return;
+    final textToSpeak = (overrideText ?? exercise.ttsText).trim();
+    if (textToSpeak.isEmpty) return;
 
-    if (state.isTtsPlaying) {
+    final effectiveSource =
+        source ??
+        (overrideText != null
+            ? SpeakingPlaybackSource.targetWord
+            : (exercise.type == SpeakingExerciseType.wordPronunciation
+                  ? SpeakingPlaybackSource.targetWord
+                  : SpeakingPlaybackSource.sentence));
+
+    // Tapping the currently active control stops its playback.
+    if (state.activePlayback == effectiveSource) {
       await stopReferenceTts();
       return;
     }
@@ -315,36 +593,51 @@ class SpeakingSessionController extends Notifier<SpeakingSessionState> {
       if (!ref.mounted || sessionGen != _sessionGeneration) return;
     }
 
+    final previousActive = state.activePlayback;
+    final ttsService = ref.read(ttsServiceProvider);
     final gen = ++_ttsGeneration;
-    state = state.copyWith(isTtsPlaying: true, clearTtsError: true);
+    state = state.copyWith(
+      activePlayback: effectiveSource,
+      clearTtsError: true,
+    );
 
-    Future<void>? lastAwaited;
-    while (true) {
-      final pendingStop = _pendingTtsStop;
-      if (pendingStop == null || identical(pendingStop, lastAwaited)) {
-        break;
-      }
-      lastAwaited = pendingStop;
-      try {
-        await pendingStop;
-      } catch (_) {
-        // Prior stop failures are non-fatal if playback is still requested.
-      }
+    if (previousActive != null) {
+      // Stop the previously active playback request before starting the new one.
+      await _enqueueTtsStop(ttsService);
       if (!ref.mounted ||
           sessionGen != _sessionGeneration ||
           gen != _ttsGeneration) {
         return;
+      }
+    } else {
+      Future<void>? lastAwaited;
+      while (true) {
+        final pendingStop = _pendingTtsStop;
+        if (pendingStop == null || identical(pendingStop, lastAwaited)) {
+          break;
+        }
+        lastAwaited = pendingStop;
+        try {
+          await pendingStop;
+        } catch (_) {
+          // Prior stop failures are non-fatal if playback is still requested.
+        }
+        if (!ref.mounted ||
+            sessionGen != _sessionGeneration ||
+            gen != _ttsGeneration) {
+          return;
+        }
       }
     }
 
     try {
-      await ref.read(ttsServiceProvider).speak(exercise.ttsText);
+      await ttsService.speak(textToSpeak);
       if (!ref.mounted ||
           sessionGen != _sessionGeneration ||
           gen != _ttsGeneration) {
         return;
       }
-      state = state.copyWith(isTtsPlaying: false);
+      state = state.copyWith(clearActivePlayback: true);
     } on AppFailure catch (failure) {
       if (!ref.mounted ||
           sessionGen != _sessionGeneration ||
@@ -352,7 +645,7 @@ class SpeakingSessionController extends Notifier<SpeakingSessionState> {
         return;
       }
       state = state.copyWith(
-        isTtsPlaying: false,
+        clearActivePlayback: true,
         ttsErrorMessage: failure.message,
       );
     } catch (_) {
@@ -362,10 +655,24 @@ class SpeakingSessionController extends Notifier<SpeakingSessionState> {
         return;
       }
       state = state.copyWith(
-        isTtsPlaying: false,
+        clearActivePlayback: true,
         ttsErrorMessage: 'Unable to play reference speech right now.',
       );
     }
+  }
+
+  /// Stops active reference TTS and invalidates in-flight callbacks when the
+  /// owning screen is disposed without mutating Riverpod state synchronously
+  /// during widget unmount.
+  void handleScreenDisposed(TtsService ttsService) {
+    final gen = ++_ttsGeneration;
+    unawaited(_enqueueTtsStop(ttsService));
+    Future<void>.microtask(() {
+      if (!ref.mounted || gen != _ttsGeneration) return;
+      if (state.activePlayback != null) {
+        state = state.copyWith(clearActivePlayback: true);
+      }
+    });
   }
 
   /// Enqueues a serialized TTS stop so overlapping stop calls execute strictly
@@ -398,8 +705,8 @@ class SpeakingSessionController extends Notifier<SpeakingSessionState> {
   /// overlapping stops complete in order before any subsequent `speak()` starts.
   Future<void> stopReferenceTts() async {
     _ttsGeneration++;
-    if (state.isTtsPlaying) {
-      state = state.copyWith(isTtsPlaying: false);
+    if (state.activePlayback != null) {
+      state = state.copyWith(clearActivePlayback: true);
     }
     await _enqueueTtsStop(ref.read(ttsServiceProvider));
   }
@@ -416,6 +723,7 @@ class SpeakingSessionController extends Notifier<SpeakingSessionState> {
     }
 
     final sessionGen = _sessionGeneration;
+    final exerciseGen = _exerciseGeneration;
     final gen = ++_listenGeneration;
     _activeStartGeneration = gen;
     final service = ref.read(speechRecognitionServiceProvider);
@@ -423,36 +731,71 @@ class SpeakingSessionController extends Notifier<SpeakingSessionState> {
       await stopReferenceTts();
       if (!ref.mounted ||
           sessionGen != _sessionGeneration ||
+          exerciseGen != _exerciseGeneration ||
           gen != _listenGeneration) {
         return;
       }
 
       _pendingAttemptId = null;
+      _resetListeningTimer();
       _latestStartAttemptGen = gen;
       state = state.copyWith(
         phase: SpeakingSessionPhase.listening,
         partialTranscription: '',
         finalTranscription: '',
+        receivedFinalResult: false,
+        usedPartialFallback: false,
+        completionReason: RecognitionCompletionReason.none,
         clearComparison: true,
+        clearFeedback: true,
+        clearListeningDuration: true,
+        elapsedListeningSeconds: 0,
         clearError: true,
         clearSaveError: true,
         clearTtsError: true,
         currentAttemptSaved: false,
       );
 
+      final isOneMinute =
+          exercise.structuredMode == StructuredSpeakingMode.oneMinuteSpeaking;
+      final listenFor = isOneMinute
+          ? const Duration(seconds: 65)
+          : switch (exercise.type) {
+              SpeakingExerciseType.wordPronunciation => const Duration(
+                seconds: 25,
+              ),
+              SpeakingExerciseType.conversation => const Duration(seconds: 30),
+              SpeakingExerciseType.sentenceSpeaking => const Duration(
+                seconds: 15,
+              ),
+            };
+      final pauseFor = isOneMinute
+          ? const Duration(seconds: 5)
+          : switch (exercise.type) {
+              SpeakingExerciseType.wordPronunciation => const Duration(
+                seconds: 5,
+              ),
+              SpeakingExerciseType.conversation => const Duration(seconds: 4),
+              SpeakingExerciseType.sentenceSpeaking => const Duration(
+                seconds: 3,
+              ),
+            };
+
       await service.startListening(
-        onResult: (event) => _handleResult(sessionGen, gen, exercise, event),
-        onError: (event) => _handleError(sessionGen, gen, exercise, event),
-        onStatus: (status) => _handleStatus(sessionGen, gen, exercise, status),
-        listenFor: exercise.type == SpeakingExerciseType.conversation
-            ? const Duration(seconds: 30)
-            : const Duration(seconds: 15),
-        pauseFor: exercise.type == SpeakingExerciseType.conversation
-            ? const Duration(seconds: 4)
-            : const Duration(seconds: 3),
+        onResult: (event) =>
+            _handleResult(sessionGen, exerciseGen, gen, exercise, event),
+        onError: (event) =>
+            _handleError(sessionGen, exerciseGen, gen, exercise, event),
+        onStatus: (status) =>
+            _handleStatus(sessionGen, exerciseGen, gen, exercise, status),
+        listenFor: listenFor,
+        pauseFor: pauseFor,
+        useDictationMode:
+            exercise.type != SpeakingExerciseType.wordPronunciation,
       );
       if (!ref.mounted ||
           sessionGen != _sessionGeneration ||
+          exerciseGen != _exerciseGeneration ||
           gen != _listenGeneration) {
         // Cancel only if no newer startListening() call has taken ownership of
         // the microphone.
@@ -461,9 +804,11 @@ class SpeakingSessionController extends Notifier<SpeakingSessionState> {
         }
         return;
       }
+      _markListeningStartedIfNeeded(sessionGen, exerciseGen, gen);
     } on SpeechRecognitionFailure catch (failure) {
       if (!ref.mounted ||
           sessionGen != _sessionGeneration ||
+          exerciseGen != _exerciseGeneration ||
           gen != _listenGeneration) {
         return;
       }
@@ -471,6 +816,7 @@ class SpeakingSessionController extends Notifier<SpeakingSessionState> {
     } on AppFailure catch (failure) {
       if (!ref.mounted ||
           sessionGen != _sessionGeneration ||
+          exerciseGen != _exerciseGeneration ||
           gen != _listenGeneration) {
         return;
       }
@@ -481,6 +827,7 @@ class SpeakingSessionController extends Notifier<SpeakingSessionState> {
     } catch (_) {
       if (!ref.mounted ||
           sessionGen != _sessionGeneration ||
+          exerciseGen != _exerciseGeneration ||
           gen != _listenGeneration) {
         return;
       }
@@ -496,50 +843,107 @@ class SpeakingSessionController extends Notifier<SpeakingSessionState> {
     }
   }
 
-  /// Stops active listening and awaits final transcription (or finalizes safely).
-  Future<void> stopListening() async {
-    if (state.phase != SpeakingSessionPhase.listening) return;
-
-    state = state.copyWith(phase: SpeakingSessionPhase.processing);
-    final sessionGen = _sessionGeneration;
-    final gen = _listenGeneration;
+  void _startProcessingTimeout(
+    int sessionGen,
+    int exerciseGen,
+    int gen, {
+    Duration? duration,
+  }) {
     _cancelProcessingTimer();
-    _processingTimer = Timer(_processingTimeout, () {
+    _processingTimer = Timer(duration ?? _processingTimeout, () {
       if (!ref.mounted ||
           sessionGen != _sessionGeneration ||
+          exerciseGen != _exerciseGeneration ||
           gen != _listenGeneration) {
         return;
       }
       if (state.phase == SpeakingSessionPhase.processing) {
         final exercise = state.currentExercise;
         if (exercise != null) {
-          _finalizeTranscript(exercise, state.partialTranscription);
+          _finalizeWhenDoneWithoutFinal(exercise);
         }
       }
     });
+  }
 
-    await ref.read(speechRecognitionServiceProvider).stopListening();
-
-    if (!ref.mounted ||
-        sessionGen != _sessionGeneration ||
-        gen != _listenGeneration) {
+  /// Resolves a recognition session that ended without a non-empty
+  /// `isFinal: true` result.
+  ///
+  /// Uses a non-empty final transcript when present, otherwise recovers the
+  /// latest non-empty partial transcript from the **same** active session and
+  /// marks [SpeakingSessionState.usedPartialFallback] as `true` so callers can
+  /// distinguish fallback recovery from a genuine final result.
+  void _finalizeWhenDoneWithoutFinal(SpeakingExercise exercise) {
+    final finalTrimmed = state.finalTranscription.trim();
+    if (finalTrimmed.isNotEmpty) {
+      _finalizeTranscript(
+        exercise,
+        finalTrimmed,
+        isFinalResult: true,
+        usedPartialFallback: false,
+        reason: RecognitionCompletionReason.finalResult,
+      );
       return;
     }
-    // Stay in processing only until final result, done status, or bounded
-    // timeout arrives.
-    if (state.phase == SpeakingSessionPhase.processing &&
-        !ref.read(speechRecognitionServiceProvider).isListening) {
-      final exercise = state.currentExercise;
-      if (exercise != null) {
-        _finalizeTranscript(exercise, state.partialTranscription);
+
+    final partialTrimmed = state.partialTranscription.trim();
+    if (partialTrimmed.isNotEmpty) {
+      _finalizeTranscript(
+        exercise,
+        partialTrimmed,
+        isFinalResult: false,
+        usedPartialFallback: true,
+        reason: RecognitionCompletionReason.partialFallback,
+      );
+      return;
+    }
+
+    _finalizeTranscript(
+      exercise,
+      '',
+      isFinalResult: false,
+      usedPartialFallback: false,
+      reason: RecognitionCompletionReason.noSpeech,
+    );
+  }
+
+  /// Stops active listening and waits in `processing` for the final result,
+  /// `done` status, error, or bounded processing timeout.
+  ///
+  /// Does not immediately finalize from a partial transcript when Android
+  /// flips `isListening` to `false` inside `stopListening()` before delivering
+  /// `onResults()`.
+  Future<void> stopListening() async {
+    if (state.phase != SpeakingSessionPhase.listening) return;
+
+    _cancelTargetProgressTimer();
+    final startedAt = _listenStartedAt;
+    var elapsedSec = state.elapsedListeningSeconds;
+    if (startedAt != null && _stoppedListeningDuration == null) {
+      final elapsed = ref.read(clockProvider)().difference(startedAt);
+      if (elapsed > Duration.zero) {
+        _stoppedListeningDuration = elapsed;
+        elapsedSec = elapsed.inSeconds;
       }
     }
+
+    state = state.copyWith(
+      phase: SpeakingSessionPhase.processing,
+      elapsedListeningSeconds: elapsedSec,
+    );
+    final sessionGen = _sessionGeneration;
+    final exerciseGen = _exerciseGeneration;
+    final gen = _listenGeneration;
+    _startProcessingTimeout(sessionGen, exerciseGen, gen);
+
+    await ref.read(speechRecognitionServiceProvider).stopListening();
   }
 
   /// Cancels active listening immediately and returns to `ready`.
   Future<void> cancelListening() async {
     final sessionGen = _sessionGeneration;
     _cancelProcessingTimer();
+    _resetListeningTimer();
     final listenGen = ++_listenGeneration;
     _activeStartGeneration = null;
     await ref.read(speechRecognitionServiceProvider).cancelListening();
@@ -554,7 +958,13 @@ class SpeakingSessionController extends Notifier<SpeakingSessionState> {
         phase: SpeakingSessionPhase.ready,
         partialTranscription: '',
         finalTranscription: '',
+        receivedFinalResult: false,
+        usedPartialFallback: false,
+        completionReason: RecognitionCompletionReason.none,
         clearComparison: true,
+        clearFeedback: true,
+        clearListeningDuration: true,
+        elapsedListeningSeconds: 0,
         clearError: true,
       );
     }
@@ -574,6 +984,7 @@ class SpeakingSessionController extends Notifier<SpeakingSessionState> {
     final sessionGen = _sessionGeneration;
     final exerciseGen = ++_exerciseGeneration;
     _cancelProcessingTimer();
+    _resetListeningTimer();
     final listenGen = ++_listenGeneration;
     _activeStartGeneration = null;
     _pendingAttemptId = null;
@@ -601,9 +1012,17 @@ class SpeakingSessionController extends Notifier<SpeakingSessionState> {
       phase: SpeakingSessionPhase.ready,
       partialTranscription: '',
       finalTranscription: '',
+      receivedFinalResult: false,
+      usedPartialFallback: false,
+      completionReason: RecognitionCompletionReason.none,
       clearComparison: true,
+      clearFeedback: true,
+      clearListeningDuration: true,
+      elapsedListeningSeconds: 0,
       clearError: true,
       clearSaveError: true,
+      clearTtsError: true,
+      clearActivePlayback: true,
       retryCount: state.retryCount + 1,
       currentAttemptSaved: false,
     );
@@ -636,6 +1055,14 @@ class SpeakingSessionController extends Notifier<SpeakingSessionState> {
       'sa_${exercise.type.key}',
       now,
     );
+    final feedback = state.feedback;
+    final targetSecs = exercise.targetDurationSeconds;
+    final bool? reachedTarget =
+        exercise.structuredMode == StructuredSpeakingMode.oneMinuteSpeaking &&
+            targetSecs != null
+        ? (feedback?.durationMs != null &&
+              feedback!.durationMs! >= targetSecs * 1000)
+        : null;
     final attempt = SpeakingAttempt(
       attemptId: attemptId,
       exerciseId: exercise.id,
@@ -649,6 +1076,13 @@ class SpeakingSessionController extends Notifier<SpeakingSessionState> {
       sessionId: state.sessionId,
       wordId: exercise.wordId,
       retryCount: state.retryCount,
+      durationMs: feedback?.durationMs,
+      wordsPerMinute: feedback?.wordsPerMinute,
+      wordMatchPercent: feedback?.wordMatchPercent,
+      structuredMode: exercise.structuredMode,
+      exerciseTitle: exercise.title,
+      targetDurationSeconds: targetSecs,
+      reachedTargetDuration: reachedTarget,
     );
 
     final sessionGen = _sessionGeneration;
@@ -660,6 +1094,39 @@ class SpeakingSessionController extends Notifier<SpeakingSessionState> {
           exerciseGen != _exerciseGeneration) {
         return true;
       }
+      if (attempt.completed) {
+        ref.read(learningStreakProvider.notifier).notifyQualifyingActivity(now);
+        final dayKey = DateKey.fromLocalDate(now);
+        ref
+            .read(weeklyChallengeProvider.notifier)
+            .notifyEvent(
+              eventType: WeeklyChallengeEventType.speakingExercise,
+              eventId: 'speaking_${attempt.attemptId}',
+              activityDate: now,
+            );
+        ref
+            .read(weeklyChallengeProvider.notifier)
+            .notifyEvent(
+              eventType: WeeklyChallengeEventType.activeDay,
+              eventId: 'active_day_$dayKey',
+              activityDate: now,
+            );
+        ref.read(unlockedAchievementsProvider.notifier).notifyEvaluate();
+      }
+      final exposureOutcome = attempt.recognizedText.trim().isEmpty
+          ? ExposureOutcome.served
+          : (attempt.transcriptionMatched == false
+                ? ExposureOutcome.incorrect
+                : ExposureOutcome.correct);
+      ref
+          .read(vocabularyExposureProvider.notifier)
+          .recordSessionCompleted(
+            itemIds: [exercise.wordId ?? exercise.id],
+            activityType: _exposureActivityFor(exercise.type),
+            now: now,
+            sessionId: state.sessionId,
+            outcome: exposureOutcome,
+          );
       state = state.copyWith(
         isSaving: false,
         currentAttemptSaved: true,
@@ -697,6 +1164,7 @@ class SpeakingSessionController extends Notifier<SpeakingSessionState> {
   Future<void> cleanupActiveMedia() async {
     final sessionGen = _sessionGeneration;
     _cancelProcessingTimer();
+    _resetListeningTimer();
     final listenGen = ++_listenGeneration;
     final ttsGen = ++_ttsGeneration;
     _activeStartGeneration = null;
@@ -713,19 +1181,44 @@ class SpeakingSessionController extends Notifier<SpeakingSessionState> {
         ttsGen != _ttsGeneration) {
       return;
     }
-    if (state.isTtsPlaying) {
-      state = state.copyWith(isTtsPlaying: false);
+    if (state.activePlayback != null) {
+      state = state.copyWith(clearActivePlayback: true);
     }
   }
 
   void _advanceOrComplete() {
+    _cancelProcessingTimer();
+    _resetListeningTimer();
     _exerciseGeneration++;
+    _listenGeneration++;
+    _ttsGeneration++;
+    _activeStartGeneration = null;
     _pendingAttemptId = null;
+
+    // Invalidate any lingering recognition session before exposing the next
+    // exercise target (or completion summary).
+    unawaited(ref.read(speechRecognitionServiceProvider).cancelListening());
+    if (state.activePlayback != null) {
+      unawaited(_enqueueTtsStop(ref.read(ttsServiceProvider)));
+    }
+
     if (state.isLastExercise) {
       state = state.copyWith(
         phase: SpeakingSessionPhase.completed,
+        partialTranscription: '',
+        finalTranscription: '',
+        receivedFinalResult: false,
+        usedPartialFallback: false,
+        completionReason: RecognitionCompletionReason.none,
+        clearComparison: true,
+        clearFeedback: true,
+        clearListeningDuration: true,
+        elapsedListeningSeconds: 0,
+        retryCount: 0,
+        clearActivePlayback: true,
         clearError: true,
         clearSaveError: true,
+        clearTtsError: true,
       );
       return;
     }
@@ -735,56 +1228,106 @@ class SpeakingSessionController extends Notifier<SpeakingSessionState> {
       currentIndex: state.currentIndex + 1,
       partialTranscription: '',
       finalTranscription: '',
+      receivedFinalResult: false,
+      usedPartialFallback: false,
+      completionReason: RecognitionCompletionReason.none,
       clearComparison: true,
+      clearFeedback: true,
+      clearListeningDuration: true,
+      elapsedListeningSeconds: 0,
       retryCount: 0,
+      clearActivePlayback: true,
       clearError: true,
       clearSaveError: true,
+      clearTtsError: true,
       currentAttemptSaved: false,
     );
   }
 
   void _handleResult(
     int sessionGen,
+    int exerciseGen,
     int gen,
     SpeakingExercise exercise,
     SpeechRecognitionResultEvent event,
   ) {
     if (!ref.mounted ||
         sessionGen != _sessionGeneration ||
-        gen != _listenGeneration) {
+        exerciseGen != _exerciseGeneration ||
+        gen != _listenGeneration ||
+        !state.isBusyListening) {
+      return;
+    }
+    final current = state.currentExercise;
+    if (current == null || current.id != exercise.id) {
       return;
     }
 
     if (event.isFinal) {
-      _finalizeTranscript(exercise, event.recognizedWords);
+      final finalTrimmed = event.recognizedWords.trim();
+      if (finalTrimmed.isNotEmpty) {
+        _finalizeTranscript(
+          current,
+          finalTrimmed,
+          isFinalResult: true,
+          usedPartialFallback: false,
+          reason: RecognitionCompletionReason.finalResult,
+        );
+      } else {
+        // Recover a valid partial transcript from the same session if Android
+        // emits an empty final result.
+        _finalizeWhenDoneWithoutFinal(current);
+      }
       return;
     }
+
+    // Never erase an existing non-empty live transcript with a trailing empty
+    // partial update from the recognizer.
+    final nextPartial =
+        event.recognizedWords.trim().isEmpty &&
+            state.partialTranscription.trim().isNotEmpty
+        ? state.partialTranscription
+        : event.recognizedWords;
 
     state = state.copyWith(
       phase: state.phase == SpeakingSessionPhase.processing
           ? SpeakingSessionPhase.processing
           : SpeakingSessionPhase.listening,
-      partialTranscription: event.recognizedWords,
+      partialTranscription: nextPartial,
     );
   }
 
   void _handleError(
     int sessionGen,
+    int exerciseGen,
     int gen,
     SpeakingExercise exercise,
     SpeechRecognitionErrorEvent event,
   ) {
     if (!ref.mounted ||
         sessionGen != _sessionGeneration ||
-        gen != _listenGeneration) {
+        exerciseGen != _exerciseGeneration ||
+        gen != _listenGeneration ||
+        !state.isBusyListening) {
+      return;
+    }
+    final current = state.currentExercise;
+    if (current == null || current.id != exercise.id) {
       return;
     }
     _cancelProcessingTimer();
 
-    // Empty / no-match speech is an honest result state, not a crash.
+    // No-match/no-speech ends normally without a hard platform failure; recover
+    // a valid live transcript from this session if one was already received.
     if (event.kind == SpeechRecognitionErrorKind.noSpeech) {
-      _finalizeTranscript(exercise, '');
+      _finalizeWhenDoneWithoutFinal(current);
       return;
+    }
+
+    _listenGeneration++;
+    _activeStartGeneration = null;
+    if (event.permanent) {
+      unawaited(ref.read(speechRecognitionServiceProvider).cancelListening());
     }
 
     final phase = switch (event.kind) {
@@ -804,41 +1347,173 @@ class SpeakingSessionController extends Notifier<SpeakingSessionState> {
 
   void _handleStatus(
     int sessionGen,
+    int exerciseGen,
     int gen,
     SpeakingExercise exercise,
     SpeechRecognitionStatus status,
   ) {
     if (!ref.mounted ||
         sessionGen != _sessionGeneration ||
-        gen != _listenGeneration) {
+        exerciseGen != _exerciseGeneration ||
+        gen != _listenGeneration ||
+        !state.isBusyListening) {
+      return;
+    }
+    final current = state.currentExercise;
+    if (current == null || current.id != exercise.id) {
       return;
     }
 
-    if (status == SpeechRecognitionStatus.done &&
-        (state.phase == SpeakingSessionPhase.listening ||
-            state.phase == SpeakingSessionPhase.processing)) {
-      final candidate = state.finalTranscription.trim().isNotEmpty
-          ? state.finalTranscription
-          : state.partialTranscription;
-      _finalizeTranscript(exercise, candidate);
+    if (status == SpeechRecognitionStatus.listening) {
+      _markListeningStartedIfNeeded(sessionGen, exerciseGen, gen);
+      if (state.phase == SpeakingSessionPhase.processing) {
+        _cancelProcessingTimer();
+        state = state.copyWith(phase: SpeakingSessionPhase.listening);
+      }
+      return;
+    }
+
+    if (status == SpeechRecognitionStatus.notListening) {
+      if (current.type == SpeakingExerciseType.wordPronunciation &&
+          state.phase == SpeakingSessionPhase.listening) {
+        state = state.copyWith(phase: SpeakingSessionPhase.processing);
+        _startProcessingTimeout(sessionGen, exerciseGen, gen);
+      }
+      return;
+    }
+
+    if (status == SpeechRecognitionStatus.done) {
+      if (state.finalTranscription.trim().isNotEmpty) {
+        _finalizeWhenDoneWithoutFinal(current);
+        return;
+      }
+      if (state.partialTranscription.trim().isNotEmpty) {
+        // Keep the live transcript visible in `processing` for a short bounded
+        // grace window in case a genuine `isFinal: true` result arrives right
+        // after `done`; otherwise recover the partial transcript.
+        state = state.copyWith(phase: SpeakingSessionPhase.processing);
+        _startProcessingTimeout(
+          sessionGen,
+          exerciseGen,
+          gen,
+          duration: _doneGraceWindow,
+        );
+        return;
+      }
+      _finalizeWhenDoneWithoutFinal(current);
     }
   }
 
-  void _finalizeTranscript(SpeakingExercise exercise, String transcript) {
+  void _finalizeTranscript(
+    SpeakingExercise exercise,
+    String transcript, {
+    required bool isFinalResult,
+    required bool usedPartialFallback,
+    required RecognitionCompletionReason reason,
+  }) {
+    final current = state.currentExercise;
+    if (current == null ||
+        current.id != exercise.id ||
+        !state.isBusyListening) {
+      return;
+    }
     _cancelProcessingTimer();
+    final listeningDuration = _captureElapsedListeningDuration();
+    _resetListeningTimer();
+    // Invalidate the completed listen session so trailing native callbacks
+    // cannot overwrite this result or leak into the next exercise.
+    _listenGeneration++;
+    _activeStartGeneration = null;
+
     final trimmed = transcript.trim();
+    final effectiveDuration =
+        (trimmed.isEmpty &&
+            listeningDuration != null &&
+            listeningDuration < const Duration(milliseconds: 100))
+        ? null
+        : listeningDuration;
+    final effectiveReason = trimmed.isEmpty
+        ? RecognitionCompletionReason.noSpeech
+        : reason;
+    final effectiveFallback = trimmed.isEmpty ? false : usedPartialFallback;
     final comparator = ref.read(transcriptionComparatorProvider);
     final comparison = comparator.compare(
-      expected: exercise.targetText,
+      expected: current.targetText,
       recognized: trimmed,
-      type: exercise.type,
+      type: current.type,
+    );
+    final evaluator = ref.read(speakingFeedbackEvaluatorProvider);
+    final feedback = evaluator.evaluate(
+      type: current.type,
+      expectedText: current.targetText,
+      recognizedText: trimmed,
+      listeningDuration: effectiveDuration,
+      usedPartialFallback: effectiveFallback,
     );
 
     state = state.copyWith(
       phase: SpeakingSessionPhase.resultAvailable,
-      partialTranscription: trimmed,
+      partialTranscription: trimmed.isEmpty ? '' : state.partialTranscription,
       finalTranscription: trimmed,
+      receivedFinalResult: isFinalResult,
+      usedPartialFallback: effectiveFallback,
+      completionReason: effectiveReason,
       comparison: comparison,
+      feedback: feedback,
+      listeningDuration: effectiveDuration,
+      clearListeningDuration: effectiveDuration == null,
+      elapsedListeningSeconds: effectiveDuration == null
+          ? 0
+          : effectiveDuration.inSeconds,
+      clearError: true,
+    );
+  }
+
+  /// Submits a typed response for open-ended conversation or structured
+  /// roleplay prompts when the learner prefers typing or speech recognition is
+  /// unavailable. Never fabricates listening duration or speaking pace.
+  void submitTypedResponse(String rawText) {
+    final current = state.currentExercise;
+    if (current == null ||
+        current.type != SpeakingExerciseType.conversation ||
+        state.isSaving ||
+        state.isBusyListening) {
+      return;
+    }
+    final trimmed = rawText.trim();
+    if (trimmed.isEmpty) return;
+
+    _cancelProcessingTimer();
+    _resetListeningTimer();
+    _listenGeneration++;
+    _activeStartGeneration = null;
+
+    final comparator = ref.read(transcriptionComparatorProvider);
+    final comparison = comparator.compare(
+      expected: current.targetText,
+      recognized: trimmed,
+      type: current.type,
+    );
+    final evaluator = ref.read(speakingFeedbackEvaluatorProvider);
+    final feedback = evaluator.evaluate(
+      type: current.type,
+      expectedText: current.targetText,
+      recognizedText: trimmed,
+      listeningDuration: null,
+      usedPartialFallback: false,
+    );
+
+    state = state.copyWith(
+      phase: SpeakingSessionPhase.resultAvailable,
+      partialTranscription: '',
+      finalTranscription: trimmed,
+      receivedFinalResult: false,
+      usedPartialFallback: false,
+      completionReason: RecognitionCompletionReason.finalResult,
+      comparison: comparison,
+      feedback: feedback,
+      clearListeningDuration: true,
+      elapsedListeningSeconds: 0,
       clearError: true,
     );
   }
@@ -851,10 +1526,14 @@ class SpeakingSessionController extends Notifier<SpeakingSessionState> {
         SpeakingSessionPhase.recognitionUnavailable,
       _ => SpeakingSessionPhase.error,
     };
+    _resetListeningTimer();
     state = state.copyWith(
       phase: phase,
       errorMessage: failure.message,
       clearComparison: true,
+      clearFeedback: true,
+      clearListeningDuration: true,
+      elapsedListeningSeconds: 0,
     );
   }
 }

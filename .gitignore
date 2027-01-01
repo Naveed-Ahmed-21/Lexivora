@@ -42,5 +42,30 @@ app.*.map.json
 /android/app/profile
 /android/app/release
 
+# Local signing credentials and keystores
+android/key.properties
+*.jks
+*.keystore
+
+# Local Firebase / platform service credentials
+android/app/google-services.json
+ios/Runner/GoogleService-Info.plist
+**/google-services.json
+**/GoogleService-Info.plist
+
+# Environment variable files (keep example templates)
+.env
+.env.*
+!.env.example
+
+# Local AI worker dev secrets, config, and dependencies
+workers/ai-backend/.dev.vars
+workers/ai-backend/node_modules/
+workers/ai-backend/wrangler.toml
+dart_defines.local.json
+
 # Widget Preview related
 .widget_preview/
+
+# Local verification artifacts
+scratch/

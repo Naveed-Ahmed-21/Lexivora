@@ -1,0 +1,36 @@
+# Copy to wrangler.toml locally when you are ready to test or deploy manually.
+# Do NOT commit secrets or real project tokens.
+
+name = "lexivora-ai-backend"
+main = "src/index.ts"
+compatibility_date = "2025-04-01"
+
+[vars]
+# Default MUST remain "false" until you explicitly configure a provider secret.
+AI_ENABLED = "false"
+
+# Optional provider selector when AI_ENABLED = "true": "groq" or "openai".
+AI_PROVIDER = "groq"
+
+# Set to your real Firebase project ID from Firebase Console.
+FIREBASE_PROJECT_ID = "your-firebase-project-id"
+
+# Optional comma-separated allowed CORS origins (leave empty to disallow browser origins).
+ALLOWED_ORIGINS = ""
+
+# Free-tier Groq model ID (used when AI_ENABLED = "true" and AI_PROVIDER = "groq").
+# llama-3.1-8b-instant was retired from free/standard tiers in Aug 2026.
+GROQ_MODEL = "openai/gpt-oss-20b"
+
+# Future OpenAI model ID (only used when AI_ENABLED = "true" and AI_PROVIDER = "openai").
+OPENAI_MODEL = "gpt-4o-mini"
+
+# Rate limiting defaults (free-tier in-memory per-isolate guard).
+RATE_LIMIT_MAX_REQUESTS = "10"
+RATE_LIMIT_WINDOW_SECONDS = "60"
+
+# IMPORTANT: Never place GROQ_API_KEY or OPENAI_API_KEY in [vars].
+# Store secrets securely using:
+#   npx wrangler secret put GROQ_API_KEY
+#   npx wrangler secret put OPENAI_API_KEY
+

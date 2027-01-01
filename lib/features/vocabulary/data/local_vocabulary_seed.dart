@@ -1,14 +1,20 @@
 import '../domain/vocabulary_word.dart';
 import 'seed_advanced_words.dart';
+import 'seed_advanced_words_ext.dart';
 import 'seed_beginner_words.dart';
+import 'seed_beginner_words_ext.dart';
 import 'seed_intermediate_words.dart';
+import 'seed_intermediate_words_ext.dart';
 
-/// Curated local vocabulary library for Lexivora (300 practical English words:
-/// 100 Beginner, 100 Intermediate, 100 Advanced) — NOT a complete dictionary.
+/// Curated local vocabulary library for Lexivora (1,000 practical English words:
+/// 400 Beginner, 350 Intermediate, 250 Advanced) — NOT a complete dictionary.
 ///
-/// The original 30 starter IDs (`word_001`–`word_030`) are preserved verbatim
-/// for compatibility with saved user progress. Words without a clear, direct
-/// antonym intentionally leave `antonyms` empty rather than inventing entries.
+/// The original 30 starter IDs (`word_001`–`word_030`) and the initial 300-word
+/// library (`word_001`–`word_300`) are preserved verbatim for compatibility with
+/// saved user progress. Words without a clear, direct antonym intentionally
+/// leave `antonyms` empty rather than inventing entries. Optional `phonetic`
+/// respellings are omitted on `word_301`–`word_1000` rather than inventing
+/// unverified pronunciation guides.
 const List<VocabularyWord> _kCoreStarterWords = [
   VocabularyWord(
     id: 'word_001',
@@ -463,11 +469,15 @@ const List<VocabularyWord> _kCoreStarterWords = [
   ),
 ];
 
-/// Complete curated 300-word offline vocabulary library combining the original
-/// 30 starter words (`word_001`–`word_030`) with 270 level-balanced additions.
+/// Complete curated 1,000-word offline vocabulary library combining the
+/// original 300 words (`word_001`–`word_300`) with 700 level-balanced additions
+/// (`word_301`–`word_1000`).
 const List<VocabularyWord> kStarterVocabularyWords = [
   ..._kCoreStarterWords,
   ...kAdditionalBeginnerWords,
   ...kAdditionalIntermediateWords,
   ...kAdditionalAdvancedWords,
+  ...kExtendedBeginnerWords,
+  ...kExtendedIntermediateWords,
+  ...kExtendedAdvancedWords,
 ];

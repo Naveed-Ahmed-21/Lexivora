@@ -1,11 +1,17 @@
 import 'dart:math';
 
+import '../../../core/errors/app_failure.dart';
 import '../../../core/services/preferences_service.dart';
 import '../../../core/utils/date_key.dart';
+import '../../practice/data/local_vocabulary_exposure_repository.dart';
+import '../../practice/domain/vocabulary_exposure.dart';
 import '../domain/daily_session.dart';
 import '../domain/vocabulary_repository.dart';
+import '../domain/vocabulary_search.dart';
 import '../domain/vocabulary_word.dart';
 import 'local_vocabulary_seed.dart';
+import 'pronunciations/vocabulary_pronunciations.dart';
+import 'translations/vocabulary_translations.dart';
 
 /// Deterministic local [VocabularyRepository] backed by a curated starter
 /// dataset and [PreferencesService].
@@ -15,8 +21,11 @@ class LocalVocabularyRepository implements VocabularyRepository {
     List<VocabularyWord> words = kStarterVocabularyWords,
   }) : _preferences = preferencesService,
        _words = List<VocabularyWord>.unmodifiable(
-         words.where((word) => word.isPublished).toList()
-           ..sort((a, b) => a.normalizedWord.compareTo(b.normalizedWord)),
+         attachPronunciations(
+           attachLocalizedMeanings(
+             words.where((word) => word.isPublished).toList(),
+           ),
+         )..sort((a, b) => a.normalizedWord.compareTo(b.normalizedWord)),
        );
 
   final PreferencesService _preferences;
@@ -37,25 +46,19 @@ class LocalVocabularyRepository implements VocabularyRepository {
 
   @override
   Future<List<VocabularyWord>> searchWords(String query) async {
-    final normalizedQuery = query.trim().toLowerCase();
-    if (normalizedQuery.isEmpty) return _words;
-
-    return List<VocabularyWord>.unmodifiable(
-      _words.where((word) {
-        return word.normalizedWord.contains(normalizedQuery) ||
-            word.definition.toLowerCase().contains(normalizedQuery) ||
-            word.partOfSpeech.toLowerCase().contains(normalizedQuery) ||
-            word.synonyms.any(
-              (synonym) => synonym.toLowerCase().contains(normalizedQuery),
-            );
-      }),
-    );
+    return VocabularySearch.searchDirect(_words, query);
   }
 
   @override
-  Future<DailySession> getOrCreateDailySession({DateTime? now}) async {
+  Future<DailySession> getOrCreateDailySession({
+    DateTime? now,
+    WordDifficulty? preferredDifficulty,
+  }) async {
     final dateKey = DateKey.fromLocalDate(now ?? DateTime.now());
-    final savedIds = _preferences.getDailyWordIds(dateKey);
+    final sessionKey = preferredDifficulty == null
+        ? dateKey
+        : '${dateKey}_${preferredDifficulty.name}';
+    final savedIds = _preferences.getDailyWordIds(sessionKey);
 
     List<VocabularyWord> selectedWords;
     if (savedIds.isNotEmpty) {
@@ -70,15 +73,42 @@ class LocalVocabularyRepository implements VocabularyRepository {
 
     if (selectedWords.length !=
         min(DailySession.targetWordCount, _words.length)) {
+      final referenceNow = now ?? DateTime.now();
+      Map<String, VocabularyExposureRecord> exposureRecords = const {};
+      final exposureRepo = LocalVocabularyExposureRepository(
+        preferencesService: _preferences,
+      );
+      var storageCorrupt = false;
+      try {
+        exposureRecords = exposureRepo.readRecordsSync();
+      } on StorageFailure {
+        storageCorrupt = true;
+      }
+
       selectedWords = selectWordsForDate(
         words: _words,
-        dateKey: dateKey,
+        dateKey: sessionKey,
         count: DailySession.targetWordCount,
+        preferredDifficulty: preferredDifficulty,
+        exposureRecords: exposureRecords,
+        now: referenceNow,
       );
       await _preferences.saveDailyWordIds(
-        dateKey,
+        sessionKey,
         selectedWords.map((word) => word.id).toList(),
       );
+      if (!storageCorrupt) {
+        try {
+          await exposureRepo.recordExposures(
+            itemIds: selectedWords.map((word) => word.id),
+            activityType: ExposureActivityType.dailyVocabulary,
+            now: referenceNow,
+            sessionId: sessionKey,
+          );
+        } on StorageFailure {
+          // Never block daily vocabulary delivery if exposure storage fails.
+        }
+      }
     }
 
     final completedIds = _preferences.getCompletedWordIds(dateKey).toSet();
@@ -116,28 +146,65 @@ class LocalVocabularyRepository implements VocabularyRepository {
 
   /// Deterministically picks [count] distinct words for [dateKey].
   ///
-  /// Shuffles a copy using a seeded PRNG derived from FNV-1a hashing of
-  /// [dateKey] so selection is identical across app restarts and refreshes on
-  /// the same calendar day, and varies cleanly across different dates.
+  /// When [preferredDifficulty] is supplied, words matching that difficulty are
+  /// shuffled and chosen first; other difficulties only fill remaining slots if
+  /// fewer than [count] matching words exist.
   static List<VocabularyWord> selectWordsForDate({
     required List<VocabularyWord> words,
     required String dateKey,
     int count = DailySession.targetWordCount,
+    WordDifficulty? preferredDifficulty,
+    Map<String, VocabularyExposureRecord> exposureRecords = const {},
+    DateTime? now,
+    Set<String> dueWordIds = const {},
   }) {
     if (words.isEmpty || count <= 0) return const [];
 
-    final pool = List<VocabularyWord>.from(words)
-      ..sort((a, b) => a.id.compareTo(b.id));
-    final random = Random(DateKey.stableHash(dateKey));
-    for (var i = pool.length - 1; i > 0; i--) {
-      final j = random.nextInt(i + 1);
-      final temp = pool[i];
-      pool[i] = pool[j];
-      pool[j] = temp;
+    if (exposureRecords.isNotEmpty || dueWordIds.isNotEmpty) {
+      final ranked = VocabularyExposurePolicy.rankWords(
+        words: words,
+        activityType: ExposureActivityType.dailyVocabulary,
+        seedKey: dateKey,
+        preferredDifficulty: preferredDifficulty,
+        exposureRecords: exposureRecords,
+        now: now,
+        dueWordIds: dueWordIds,
+      );
+      return List<VocabularyWord>.unmodifiable(
+        ranked.take(min(count, ranked.length)),
+      );
     }
 
+    final random = Random(DateKey.stableHash(dateKey));
+    List<VocabularyWord> shuffledCopy(List<VocabularyWord> source) {
+      final pool = List<VocabularyWord>.from(source)
+        ..sort((a, b) => a.id.compareTo(b.id));
+      for (var i = pool.length - 1; i > 0; i--) {
+        final j = random.nextInt(i + 1);
+        final temp = pool[i];
+        pool[i] = pool[j];
+        pool[j] = temp;
+      }
+      return pool;
+    }
+
+    final ordered = preferredDifficulty == null
+        ? shuffledCopy(words)
+        : [
+            ...shuffledCopy(
+              words
+                  .where((word) => word.difficulty == preferredDifficulty)
+                  .toList(),
+            ),
+            ...shuffledCopy(
+              words
+                  .where((word) => word.difficulty != preferredDifficulty)
+                  .toList(),
+            ),
+          ];
+
     return List<VocabularyWord>.unmodifiable(
-      pool.take(min(count, pool.length)),
+      ordered.take(min(count, ordered.length)),
     );
   }
 }

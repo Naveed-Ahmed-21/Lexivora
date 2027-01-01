@@ -1,0 +1,17 @@
+{
+  "name": "lexivora-ai-backend",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Free-tier Cloudflare Workers AI backend foundation for Lexivora (AI disabled by default).",
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "node --experimental-strip-types --test test/*.test.ts",
+    "dev": "wrangler dev",
+    "deploy": "echo \"Manual deploy only: run npx wrangler deploy after setting secrets and AI_ENABLED\" && exit 1"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^4.20250401.0",
+    "typescript": "^5.9.3"
+  }
+}

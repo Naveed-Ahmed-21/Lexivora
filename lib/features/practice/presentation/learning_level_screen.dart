@@ -71,6 +71,17 @@ class LearningLevelScreen extends ConsumerWidget {
                     await ref
                         .read(learningLevelProvider.notifier)
                         .selectLevel(level);
+                    if (!context.mounted) return;
+                    ScaffoldMessenger.of(context)
+                      ..hideCurrentSnackBar()
+                      ..showSnackBar(
+                        SnackBar(
+                          content: Text(
+                            'Learning level set to ${level.label}. New sessions '
+                            'will prioritize ${level.label} words.',
+                          ),
+                        ),
+                      );
                   },
                   padding: const EdgeInsets.all(AppSpacing.md),
                   backgroundColor: isSelected

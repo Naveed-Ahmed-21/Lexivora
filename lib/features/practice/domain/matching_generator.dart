@@ -3,6 +3,7 @@ import 'dart:math';
 import '../../../core/utils/date_key.dart';
 import '../../vocabulary/domain/vocabulary_word.dart';
 import 'learning_level.dart';
+import 'vocabulary_exposure.dart';
 
 /// Single word/definition item in a word-to-meaning matching round.
 class MatchingItem {
@@ -66,6 +67,9 @@ class MatchingGenerator {
     required String seedKey,
     LearningLevel? preferredLevel,
     int pairCount = defaultPairCount,
+    Map<String, VocabularyExposureRecord> exposureRecords = const {},
+    DateTime? now,
+    Set<String> dueWordIds = const {},
   }) {
     if (words.isEmpty || pairCount < minPairCount) {
       return MatchingRound.empty;
@@ -99,20 +103,34 @@ class MatchingGenerator {
       return copy;
     }
 
-    final candidates = preferredLevel == null
-        ? shuffleCopy(valid)
-        : [
-            ...shuffleCopy(
-              valid
-                  .where((w) => w.difficulty == preferredLevel.wordDifficulty)
-                  .toList(),
-            ),
-            ...shuffleCopy(
-              valid
-                  .where((w) => w.difficulty != preferredLevel.wordDifficulty)
-                  .toList(),
-            ),
-          ];
+    final candidates = exposureRecords.isEmpty && dueWordIds.isEmpty
+        ? (preferredLevel == null
+              ? shuffleCopy(valid)
+              : [
+                  ...shuffleCopy(
+                    valid
+                        .where(
+                          (w) => w.difficulty == preferredLevel.wordDifficulty,
+                        )
+                        .toList(),
+                  ),
+                  ...shuffleCopy(
+                    valid
+                        .where(
+                          (w) => w.difficulty != preferredLevel.wordDifficulty,
+                        )
+                        .toList(),
+                  ),
+                ])
+        : VocabularyExposurePolicy.rankWords(
+            words: valid,
+            activityType: ExposureActivityType.matching,
+            seedKey: seedKey,
+            preferredDifficulty: preferredLevel?.wordDifficulty,
+            exposureRecords: exposureRecords,
+            now: now,
+            dueWordIds: dueWordIds,
+          );
 
     final usedWords = <String>{};
     final usedDefinitions = <String>{};

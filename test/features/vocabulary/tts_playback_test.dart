@@ -95,5 +95,104 @@ void main() {
         'No compatible English voice is available on this device.',
       );
     });
+
+    test(
+      'ignores stale error from superseded word when switching playback',
+      () async {
+        final firstCompleter = Completer<void>();
+        final fakeTts = _SwitchingTtsService(firstCompleter);
+        final container = ProviderContainer(
+          overrides: [
+            preferencesServiceProvider.overrideWithValue(
+              FakePreferencesService(),
+            ),
+            ttsServiceProvider.overrideWithValue(fakeTts),
+          ],
+        );
+        addTearDown(container.dispose);
+
+        const secondWord = VocabularyWord(
+          id: 'word_002',
+          word: 'concise',
+          normalizedWord: 'concise',
+          partOfSpeech: 'adjective',
+          definition: 'Brief and clear.',
+        );
+
+        final notifier = container.read(ttsPlaybackProvider.notifier);
+        final firstFuture = notifier.toggleSpeak(sampleWord);
+        await Future<void>.delayed(Duration.zero);
+
+        final secondFuture = notifier.toggleSpeak(secondWord);
+        await Future<void>.delayed(Duration.zero);
+
+        firstCompleter.completeError(
+          const SpeechPlaybackFailure('Interrupted old utterance'),
+        );
+        await firstFuture;
+        await secondFuture;
+
+        final state = container.read(ttsPlaybackProvider);
+        expect(state.status, TtsStatus.idle);
+        expect(state.errorMessage, isNull);
+      },
+    );
+
+    test(
+      'ignores stale error from superseded word when switching playback',
+      () async {
+        final firstCompleter = Completer<void>();
+        final fakeTts = _SwitchingTtsService(firstCompleter);
+        final container = ProviderContainer(
+          overrides: [
+            preferencesServiceProvider.overrideWithValue(
+              FakePreferencesService(),
+            ),
+            ttsServiceProvider.overrideWithValue(fakeTts),
+          ],
+        );
+        addTearDown(container.dispose);
+
+        const secondWord = VocabularyWord(
+          id: 'word_002',
+          word: 'concise',
+          normalizedWord: 'concise',
+          partOfSpeech: 'adjective',
+          definition: 'Brief and clear.',
+        );
+
+        final notifier = container.read(ttsPlaybackProvider.notifier);
+        final firstFuture = notifier.toggleSpeak(sampleWord);
+        await Future<void>.delayed(Duration.zero);
+
+        final secondFuture = notifier.toggleSpeak(secondWord);
+        await Future<void>.delayed(Duration.zero);
+
+        firstCompleter.completeError(
+          const SpeechPlaybackFailure('Interrupted old utterance'),
+        );
+        await firstFuture;
+        await secondFuture;
+
+        final state = container.read(ttsPlaybackProvider);
+        expect(state.status, TtsStatus.idle);
+        expect(state.errorMessage, isNull);
+      },
+    );
   });
+}
+
+class _SwitchingTtsService extends FakeTtsService {
+  _SwitchingTtsService(this.firstSpeak);
+
+  final Completer<void> firstSpeak;
+  int _speakCount = 0;
+
+  @override
+  Future<void> speak(String text) {
+    _speakCount++;
+    spokenTexts.add(text);
+    if (_speakCount == 1) return firstSpeak.future;
+    return Future<void>.value();
+  }
 }

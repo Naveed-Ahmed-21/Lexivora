@@ -1,9 +1,9 @@
-# Design System — Lexivora
+# Design System — Articulation
 
 ## Brand
 
-**Name:** Lexivora  
-**Tagline:** Learn words. Find your voice.  
+**Name:** Articulation
+**Subtitle:** English Vocabulary & Speaking Practice
 **Personality:** Clear, encouraging, intelligent, calm, premium, trustworthy.
 
 ## Colour tokens

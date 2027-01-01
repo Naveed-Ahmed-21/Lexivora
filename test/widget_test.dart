@@ -7,7 +7,7 @@ import 'package:lexivora/shared/providers/app_providers.dart';
 import 'fakes/fake_services.dart';
 
 void main() {
-  testWidgets('Lexivora app boots to splash screen', (
+  testWidgets('Articulation app boots to splash screen', (
     WidgetTester tester,
   ) async {
     await tester.pumpWidget(
@@ -22,8 +22,8 @@ void main() {
       ),
     );
 
-    expect(find.text('Lexivora'), findsOneWidget);
-    expect(find.text('Learn words. Find your voice.'), findsOneWidget);
+    expect(find.text('Articulation'), findsOneWidget);
+    expect(find.text('English Vocabulary & Speaking Practice'), findsOneWidget);
 
     // Flush the splash timer cleanly before ending the test.
     await tester.pump(AppMotion.splashDelay);

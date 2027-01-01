@@ -15,8 +15,8 @@ import 'review_record.dart';
 /// - **Good**: `repetitions += 1`, `easeFactor` unchanged; `repetitions`
 ///   transition `0 -> 1d`, `1 -> 3d`, `2+ -> max(1, round(interval * ease))`.
 /// - **Easy**: `repetitions += 1`, `easeFactor += 0.15`; first/post-lapse
-///   review -> `4` days, otherwise
-///   `max(interval + 1, round(interval * ease * 1.3))`.
+///   review -> `4` days, `repetitions == 1` -> `max(4, round(interval * ease * 1.3))`,
+///   otherwise `max(interval + 1, round(interval * ease * 1.3))`.
 ///
 /// `timesReviewed` always increments by 1 on every review. All due/overdue
 /// comparisons use **local calendar days** so time-of-day shifts never distort
@@ -92,6 +92,11 @@ class SpacedRepetitionScheduler {
       case ReviewRating.easy:
         if (previous.repetitions == 0 || previous.intervalDays == 0) {
           nextIntervalDays = 4;
+        } else if (previous.repetitions == 1) {
+          nextIntervalDays = max(
+            4,
+            (previous.intervalDays * nextEase * 1.3).round(),
+          );
         } else {
           nextIntervalDays = max(
             previous.intervalDays + 1,
@@ -129,12 +134,15 @@ class SpacedRepetitionScheduler {
 
   /// Builds a deterministic review queue ordered: overdue -> due -> new.
   ///
+  /// When [preferredDifficulty] is provided, matching words appear first inside
+  /// each tier without hiding or removing existing due/overdue review records.
   /// Words whose `nextReviewAt` is in the future ([ReviewDueState.scheduled])
   /// are omitted.
   List<VocabularyWord> buildReviewQueue({
     required List<VocabularyWord> words,
     required Map<String, ReviewRecord> records,
     required DateTime now,
+    WordDifficulty? preferredDifficulty,
   }) {
     final overdue = <VocabularyWord>[];
     final due = <VocabularyWord>[];
@@ -155,17 +163,36 @@ class SpacedRepetitionScheduler {
     }
 
     int compareWords(VocabularyWord a, VocabularyWord b) {
+      if (preferredDifficulty != null) {
+        final aMatch = a.difficulty == preferredDifficulty ? 0 : 1;
+        final bMatch = b.difficulty == preferredDifficulty ? 0 : 1;
+        if (aMatch != bMatch) return aMatch.compareTo(bMatch);
+      }
       final cmp = a.normalizedWord.compareTo(b.normalizedWord);
       return cmp != 0 ? cmp : a.id.compareTo(b.id);
+    }
+
+    int compareByWeakRecall(VocabularyWord a, VocabularyWord b) {
+      final recA = records[a.id];
+      final recB = records[b.id];
+      final lapsesA = recA?.lapses ?? 0;
+      final lapsesB = recB?.lapses ?? 0;
+      if (lapsesA != lapsesB) return lapsesB.compareTo(lapsesA);
+
+      final easeA = recA?.easeFactor ?? ReviewRecord.defaultEaseFactor;
+      final easeB = recB?.easeFactor ?? ReviewRecord.defaultEaseFactor;
+      if ((easeA - easeB).abs() > 0.001) return easeA.compareTo(easeB);
+
+      return compareWords(a, b);
     }
 
     overdue.sort((a, b) {
       final aDate = localDay(records[a.id]!.nextReviewAt!);
       final bDate = localDay(records[b.id]!.nextReviewAt!);
       final cmp = aDate.compareTo(bDate);
-      return cmp != 0 ? cmp : compareWords(a, b);
+      return cmp != 0 ? cmp : compareByWeakRecall(a, b);
     });
-    due.sort(compareWords);
+    due.sort(compareByWeakRecall);
     fresh.sort(compareWords);
 
     return List<VocabularyWord>.unmodifiable([...overdue, ...due, ...fresh]);

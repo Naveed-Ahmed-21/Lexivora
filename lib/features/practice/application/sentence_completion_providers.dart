@@ -9,7 +9,12 @@ import '../../vocabulary/domain/vocabulary_word.dart';
 import '../domain/learning_level.dart';
 import '../domain/quiz_models.dart';
 import '../domain/sentence_completion_generator.dart';
+import '../domain/achievements_and_weekly.dart';
+import '../domain/vocabulary_exposure.dart';
+import 'achievement_providers.dart';
 import 'quiz_providers.dart';
+import 'streak_challenge_providers.dart';
+import 'vocabulary_exposure_providers.dart';
 
 final sentenceCompletionGeneratorProvider =
     Provider<SentenceCompletionGenerator>(
@@ -102,6 +107,7 @@ class SentenceCompletionSessionState {
 class SentenceCompletionController
     extends Notifier<SentenceCompletionSessionState> {
   static final Random _secureRandom = Random.secure();
+  int _sessionSeedCounter = 0;
 
   @override
   SentenceCompletionSessionState build() => SentenceCompletionSessionState();
@@ -124,17 +130,33 @@ class SentenceCompletionController
     final now = ref.read(clockProvider)();
     final dateKey = DateKey.fromLocalDate(now);
     final quizId = 'sentence_${dateKey}_${preferredLevel.name}';
+    final attemptId = _generateAttemptId(quizId, now);
+    final seedKey =
+        '${quizId}_${++_sessionSeedCounter}_${_secureRandom.nextInt(1 << 20)}';
+    final exposureNotifier = ref.read(vocabularyExposureProvider.notifier);
+    final exposureRecords = ref.read(vocabularyExposureProvider);
+    final dueWordIds = exposureNotifier.readDueOrOverdueWordIds();
     final questions = ref
         .read(sentenceCompletionGeneratorProvider)
         .generateQuestions(
           words: words,
-          seedKey: quizId,
+          seedKey: seedKey,
           preferredLevel: preferredLevel,
           maxQuestions: maxQuestions,
+          exposureRecords: exposureRecords,
+          now: now,
+          dueWordIds: dueWordIds,
         );
 
+    exposureNotifier.recordSessionStarted(
+      itemIds: questions.map((q) => q.word.id),
+      activityType: ExposureActivityType.sentenceCompletion,
+      now: now,
+      sessionId: attemptId,
+    );
+
     state = SentenceCompletionSessionState(
-      attemptId: _generateAttemptId(quizId, now),
+      attemptId: attemptId,
       quizId: quizId,
       questions: questions,
     );
@@ -220,6 +242,46 @@ class SentenceCompletionController
 
     try {
       await ref.read(quizAttemptsProvider.notifier).saveAttempt(attempt);
+      if (attempt.totalQuestions > 0) {
+        ref.read(learningStreakProvider.notifier).notifyQualifyingActivity(now);
+        final dayKey = DateKey.fromLocalDate(now);
+        ref
+            .read(weeklyChallengeProvider.notifier)
+            .notifyEvent(
+              eventType: WeeklyChallengeEventType.practiceSession,
+              eventId: 'practice_${attempt.attemptId}',
+              activityDate: now,
+            );
+        ref
+            .read(weeklyChallengeProvider.notifier)
+            .notifyEvent(
+              eventType: WeeklyChallengeEventType.activeDay,
+              eventId: 'active_day_$dayKey',
+              activityDate: now,
+            );
+        ref.read(unlockedAchievementsProvider.notifier).notifyEvaluate();
+      }
+      final correctIds = state.answers
+          .where((a) => a.isCorrect)
+          .map((a) => a.wordId);
+      final incorrectIds = state.answers
+          .where((a) => !a.isCorrect)
+          .map((a) => a.wordId);
+      final exposureNotifier = ref.read(vocabularyExposureProvider.notifier);
+      exposureNotifier.recordSessionCompleted(
+        itemIds: correctIds,
+        activityType: ExposureActivityType.sentenceCompletion,
+        now: now,
+        sessionId: state.attemptId,
+        outcome: ExposureOutcome.correct,
+      );
+      exposureNotifier.recordSessionCompleted(
+        itemIds: incorrectIds,
+        activityType: ExposureActivityType.sentenceCompletion,
+        now: now,
+        sessionId: state.attemptId,
+        outcome: ExposureOutcome.incorrect,
+      );
       state = state.copyWith(
         isSubmitting: false,
         isComplete: true,

@@ -54,6 +54,6 @@ abstract final class AppRadii {
 abstract final class AppMotion {
   static const Duration fast = Duration(milliseconds: 160);
   static const Duration normal = Duration(milliseconds: 280);
-  static const Duration splashDelay = Duration(milliseconds: 1200);
+  static const Duration splashDelay = Duration(milliseconds: 1400);
   static const Curve curve = Curves.easeOutCubic;
 }

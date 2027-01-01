@@ -4,6 +4,7 @@ import '../../../core/utils/date_key.dart';
 import '../../vocabulary/domain/vocabulary_word.dart';
 import 'learning_level.dart';
 import 'quiz_models.dart';
+import 'vocabulary_exposure.dart';
 
 /// Pure Dart deterministic word-to-meaning multiple-choice quiz generator.
 ///
@@ -28,6 +29,9 @@ class QuizGenerator {
     required String seedKey,
     LearningLevel? preferredLevel,
     int maxQuestions = 10,
+    Map<String, VocabularyExposureRecord> exposureRecords = const {},
+    DateTime? now,
+    Set<String> dueWordIds = const {},
   }) {
     if (words.isEmpty || maxQuestions <= 0) return const [];
 
@@ -64,20 +68,34 @@ class QuizGenerator {
       return copy;
     }
 
-    final candidates = preferredLevel == null
-        ? shuffledCopy(published)
-        : [
-            ...shuffledCopy(
-              published
-                  .where((w) => w.difficulty == preferredLevel.wordDifficulty)
-                  .toList(),
-            ),
-            ...shuffledCopy(
-              published
-                  .where((w) => w.difficulty != preferredLevel.wordDifficulty)
-                  .toList(),
-            ),
-          ];
+    final candidates = exposureRecords.isEmpty && dueWordIds.isEmpty
+        ? (preferredLevel == null
+              ? shuffledCopy(published)
+              : [
+                  ...shuffledCopy(
+                    published
+                        .where(
+                          (w) => w.difficulty == preferredLevel.wordDifficulty,
+                        )
+                        .toList(),
+                  ),
+                  ...shuffledCopy(
+                    published
+                        .where(
+                          (w) => w.difficulty != preferredLevel.wordDifficulty,
+                        )
+                        .toList(),
+                  ),
+                ])
+        : VocabularyExposurePolicy.rankWords(
+            words: published,
+            activityType: ExposureActivityType.mcq,
+            seedKey: seedKey,
+            preferredDifficulty: preferredLevel?.wordDifficulty,
+            exposureRecords: exposureRecords,
+            now: now,
+            dueWordIds: dueWordIds,
+          );
 
     final questions = <QuizQuestion>[];
     for (final target in candidates) {

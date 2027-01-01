@@ -9,8 +9,10 @@ import '../../../core/widgets/lexivora_card.dart';
 import '../../../core/widgets/lexivora_progress_indicator.dart';
 import '../../../core/widgets/responsive_page.dart';
 import '../../../core/widgets/state_views.dart';
+import '../../vocabulary/application/meaning_language_controller.dart';
 import '../../vocabulary/application/vocabulary_providers.dart';
 import '../../vocabulary/domain/vocabulary_word.dart';
+import '../../vocabulary/presentation/widgets/localized_meaning_block.dart';
 import '../application/learning_level_controller.dart';
 import '../application/matching_providers.dart';
 import 'widgets/practice_result_view.dart';
@@ -52,6 +54,7 @@ class _MatchingSessionScreenState extends ConsumerState<MatchingSessionScreen> {
   Widget build(BuildContext context) {
     final wordsAsync = ref.watch(allPublishedWordsProvider);
     final session = ref.watch(matchingSessionProvider);
+    final meaningLanguage = ref.watch(meaningLanguageProvider);
     final controller = ref.read(matchingSessionProvider.notifier);
     final textTheme = Theme.of(context).textTheme;
 
@@ -177,13 +180,37 @@ class _MatchingSessionScreenState extends ConsumerState<MatchingSessionScreen> {
                               : AppColors.error,
                         ),
                       ),
-                      child: Text(
-                        session.lastFeedbackMessage!,
-                        style: textTheme.bodySmall?.copyWith(
-                          color: session.lastFeedbackCorrect == true
-                              ? AppColors.primary
-                              : AppColors.error,
-                        ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            session.lastFeedbackMessage!,
+                            style: textTheme.bodySmall?.copyWith(
+                              color: session.lastFeedbackCorrect == true
+                                  ? AppColors.primary
+                                  : AppColors.error,
+                            ),
+                          ),
+                          if (session.lastFeedbackCorrect == true &&
+                              session.lastMatchedWordId != null)
+                            Builder(
+                              builder: (context) {
+                                final matchedWord = words
+                                    .where(
+                                      (w) => w.id == session.lastMatchedWordId,
+                                    )
+                                    .firstOrNull;
+                                if (matchedWord == null) {
+                                  return const SizedBox.shrink();
+                                }
+                                return LocalizedMeaningBlock(
+                                  word: matchedWord,
+                                  language: meaningLanguage,
+                                  compact: true,
+                                );
+                              },
+                            ),
+                        ],
                       ),
                     ),
                   ),

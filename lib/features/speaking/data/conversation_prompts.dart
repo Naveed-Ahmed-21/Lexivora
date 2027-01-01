@@ -1,8 +1,9 @@
 import '../../practice/domain/learning_level.dart';
 import '../domain/speaking_models.dart';
 
-/// Ten curated everyday conversation prompts covering practical speaking
-/// scenarios across Beginner, Intermediate, and Advanced levels.
+/// Twenty-four curated everyday conversation prompts covering practical
+/// speaking scenarios evenly across Beginner, Intermediate, and Advanced levels
+/// (8 Beginner, 8 Intermediate, 8 Advanced).
 const List<SpeakingExercise> kConversationPrompts = [
   SpeakingExercise(
     id: 'conv_001',
@@ -99,5 +100,143 @@ const List<SpeakingExercise> kConversationPrompts = [
         'Share a memorable experience that taught you an important lesson.',
     instruction: 'Briefly set the scene, explain what happened, and reflect on what you learned.',
     sampleResponse: 'My first group presentation felt daunting, yet careful preparation helped me stay composed. That experience taught me the value of calm pacing.',
+  ),
+  // Additional Beginner (3 -> 8 total)
+  SpeakingExercise(
+    id: 'conv_011',
+    type: SpeakingExerciseType.conversation,
+    difficulty: LearningLevel.beginner,
+    title: 'Talking about the weather',
+    targetText: 'Tell a friend what the weather is like today and what you plan to wear.',
+    instruction:
+        'Use two simple weather words and mention one outdoor or indoor plan.',
+    sampleResponse: 'It is warm and breezy today, so I am wearing a light cotton shirt. I might walk in the park after lunch.',
+  ),
+  SpeakingExercise(
+    id: 'conv_012',
+    type: SpeakingExerciseType.conversation,
+    difficulty: LearningLevel.beginner,
+    title: 'Weekend plans',
+    targetText: 'Share two simple things you hope to do this coming weekend.',
+    instruction: 'Use future phrases like I am going to or I plan to.',
+    sampleResponse: 'This weekend, I plan to visit my grandparents on Saturday. On Sunday, I am going to organize my desk and rest.',
+  ),
+  SpeakingExercise(
+    id: 'conv_013',
+    type: SpeakingExerciseType.conversation,
+    difficulty: LearningLevel.beginner,
+    title: 'Describing a family member',
+    targetText:
+        'Describe one person in your family and what you admire about them.',
+    instruction: 'Mention their role, one friendly trait, and something you do together.',
+    sampleResponse: 'My older sister is patient and organized. She helps me plan my study schedule whenever exams are near.',
+  ),
+  // Additional Intermediate (5 -> 8 total)
+  SpeakingExercise(
+    id: 'conv_014',
+    type: SpeakingExerciseType.conversation,
+    difficulty: LearningLevel.intermediate,
+    title: 'Learning a practical skill',
+    targetText:
+        'Describe how you learned a useful skill outside of school or work.',
+    instruction: 'Mention how you started, what felt awkward at first, and how you practiced.',
+    sampleResponse: 'I taught myself basic cooking by preparing one new recipe each Sunday. At first I struggled with timing, yet notes made it easier.',
+  ),
+  SpeakingExercise(
+    id: 'conv_015',
+    type: SpeakingExerciseType.conversation,
+    difficulty: LearningLevel.intermediate,
+    title: 'Planning a short trip',
+    targetText:
+        'Explain how you would plan a relaxed two-day trip with friends.',
+    instruction:
+        'Cover transport, one shared activity, and keeping time flexible.',
+    sampleResponse: 'I would book early morning transport and pick one main sight per day. Leaving free afternoons helps everyone enjoy the trip calmly.',
+  ),
+  SpeakingExercise(
+    id: 'conv_016',
+    type: SpeakingExerciseType.conversation,
+    difficulty: LearningLevel.intermediate,
+    title: 'Handling a busy week',
+    targetText: 'Talk about how you stay calm and organized during an unusually busy week.',
+    instruction:
+        'Name two habits that protect your focus and one thing you postpone.',
+    sampleResponse: 'When my week gets crowded, I write down my top three priorities each morning and silence non-urgent alerts until lunch.',
+  ),
+  SpeakingExercise(
+    id: 'conv_017',
+    type: SpeakingExerciseType.conversation,
+    difficulty: LearningLevel.intermediate,
+    title: 'Comparing city and quiet life',
+    targetText: 'Compare living in a lively city with living in a smaller, quieter town.',
+    instruction: 'Give one fair strength of each place and explain where you feel most productive.',
+    sampleResponse: 'Cities offer convenient services and varied events, while smaller towns feel calmer and less rushed. I focus best in quiet neighborhoods near transit.',
+  ),
+  SpeakingExercise(
+    id: 'conv_018',
+    type: SpeakingExerciseType.conversation,
+    difficulty: LearningLevel.intermediate,
+    title: 'Favorite tradition or festival',
+    targetText: 'Explain a local celebration or family tradition to someone unfamiliar with it.',
+    instruction: 'Describe when it happens, what people do, and why it feels meaningful.',
+    sampleResponse: 'Each autumn, my family gathers to cook festive dishes and light lamps outside our home. It is our favorite time to reconnect.',
+  ),
+  // Additional Advanced (6 -> 8 total)
+  SpeakingExercise(
+    id: 'conv_019',
+    type: SpeakingExerciseType.conversation,
+    difficulty: LearningLevel.advanced,
+    title: 'Changing an opinion',
+    targetText: 'Discuss a view you changed after hearing stronger evidence or another perspective.',
+    instruction: 'State what you used to think, what shifted your thinking, and what you concluded.',
+    sampleResponse: 'I once believed longer study hours guaranteed better results, yet spaced review proved far more reliable. Now I value steady recall over cramming.',
+  ),
+  SpeakingExercise(
+    id: 'conv_020',
+    type: SpeakingExerciseType.conversation,
+    difficulty: LearningLevel.advanced,
+    title: 'Technology and attention',
+    targetText: 'Reflect on how digital tools help your focus and how they sometimes undermine it.',
+    instruction:
+        'Balance concrete benefits with one boundary you enforce consistently.',
+    sampleResponse: 'Shared calendars and quick notes streamline collaboration, yet constant notifications fragment deep thought. Checking messages in batches restores concentration.',
+  ),
+  SpeakingExercise(
+    id: 'conv_021',
+    type: SpeakingExerciseType.conversation,
+    difficulty: LearningLevel.advanced,
+    title: 'Giving honest advice gently',
+    targetText: 'Explain how you would give honest advice to a close friend making a risky choice.',
+    instruction: 'Focus on empathy, clear reasoning, and respecting their final decision.',
+    sampleResponse: 'I would acknowledge their excitement first, share my specific concern without judgment, and remind them that I support their final choice.',
+  ),
+  SpeakingExercise(
+    id: 'conv_022',
+    type: SpeakingExerciseType.conversation,
+    difficulty: LearningLevel.advanced,
+    title: 'Role of public spaces',
+    targetText: 'Why do accessible libraries, parks, and community centers matter in modern cities?',
+    instruction:
+        'Connect shared spaces to learning, well-being, and social trust.',
+    sampleResponse: 'Free public spaces invite people of different backgrounds to learn and unwind together. They make dense cities healthier and far more welcoming.',
+  ),
+  SpeakingExercise(
+    id: 'conv_023',
+    type: SpeakingExerciseType.conversation,
+    difficulty: LearningLevel.advanced,
+    title: 'Balancing speed and quality',
+    targetText: 'How do you decide when to polish something carefully and when to share a rough draft?',
+    instruction: 'Describe the stakes, audience, and feedback cycle that guide your decision.',
+    sampleResponse: 'Early drafts benefit from fast feedback before effort hardens assumptions. Once a direction is validated, careful polishing protects trust.',
+  ),
+  SpeakingExercise(
+    id: 'conv_024',
+    type: SpeakingExerciseType.conversation,
+    difficulty: LearningLevel.advanced,
+    title: 'Defining meaningful progress',
+    targetText: 'What makes progress feel sustainable and meaningful rather than just busy?',
+    instruction:
+        'Contrast visible activity with lasting outcomes and personal growth.',
+    sampleResponse: 'Staying busy can hide a lack of direction. Meaningful progress shows up in clearer habits, stronger judgment, and steady improvement over months.',
   ),
 ];

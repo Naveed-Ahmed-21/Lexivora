@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:lexivora/app/app.dart';
 import 'package:lexivora/app/theme/app_spacing.dart';
 import 'package:lexivora/core/errors/app_failure.dart';
+import 'package:lexivora/core/services/speech_recognition_service.dart';
 import 'package:lexivora/features/practice/domain/learning_level.dart';
 import 'package:lexivora/features/speaking/application/speaking_providers.dart';
 import 'package:lexivora/features/speaking/domain/speaking_models.dart';
@@ -425,6 +426,87 @@ void main() {
         );
         expect(find.text('Practice again'), findsOneWidget);
         shouldFail = false;
+      },
+    );
+
+    testWidgets(
+      'Word Pronunciation shows instruction, processing state, and primary retry on no speech',
+      (tester) async {
+        final prefs = FakePreferencesService(hasCompletedOnboarding: true);
+        final speech = FakeSpeechRecognitionService();
+
+        await pumpApp(tester, prefs: prefs, speech: speech);
+        await tester.tap(find.text('Practice'));
+        await tester.pumpAndSettle();
+        await tester.scrollUntilVisible(
+          find.text('Open speaking practice'),
+          150,
+          scrollable: find.byType(Scrollable).last,
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Open speaking practice'));
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.text('Word pronunciation'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Start 5-item session'));
+        await tester.pumpAndSettle();
+
+        // Ready state displays instruction and Speak action.
+        expect(
+          find.text('Listen to the word, then tap Speak and say it aloud.'),
+          findsOneWidget,
+        );
+        expect(find.text('Exercise 1 of 5'), findsOneWidget);
+
+        await tester.ensureVisible(find.text('Speak'));
+        await tester.tap(find.text('Speak'));
+        await tester.pump();
+        expect(find.text('Listening… speak now'), findsOneWidget);
+
+        // Partial transcript stays visible live during processing.
+        speech.emitPartial('ach');
+        await tester.pump();
+        expect(find.text('ach'), findsOneWidget);
+
+        await tester.ensureVisible(find.text('Stop listening'));
+        await tester.tap(find.text('Stop listening'));
+        await tester.pump();
+        expect(find.text('Processing transcript…'), findsOneWidget);
+        expect(find.text('ach'), findsOneWidget);
+
+        // No final result after done + grace window -> recovers partial "ach"
+        // with honest fallback note while keeping Retry available.
+        speech.emitStatus(SpeechRecognitionStatus.done);
+        await tester.pump(const Duration(milliseconds: 600));
+        await tester.pumpAndSettle();
+        expect(find.text('ach'), findsOneWidget);
+        expect(
+          find.text(
+            'Recovered from live transcript because no final recognition '
+            'result was returned.',
+          ),
+          findsOneWidget,
+        );
+        expect(find.text('Exercise 1 of 5'), findsOneWidget);
+        expect(find.text('Retry speaking'), findsOneWidget);
+
+        // Tapping Retry keeps the learner on Exercise 1 of 5 in Ready state.
+        await tester.ensureVisible(find.text('Retry speaking'));
+        await tester.tap(find.text('Retry speaking'));
+        await tester.pumpAndSettle();
+        expect(find.text('Exercise 1 of 5'), findsOneWidget);
+        expect(find.text('Speak'), findsOneWidget);
+
+        // Genuine empty result (no partial, no final) -> Speech not recognized.
+        await tester.ensureVisible(find.text('Speak'));
+        await tester.tap(find.text('Speak'));
+        await tester.pump();
+        speech.emitStatus(SpeechRecognitionStatus.done);
+        await tester.pumpAndSettle();
+        expect(find.text('Speech not recognized'), findsOneWidget);
+        expect(find.text('Exercise 1 of 5'), findsOneWidget);
+        expect(find.text('Retry speaking'), findsOneWidget);
       },
     );
   });

@@ -9,6 +9,8 @@ import '../data/local_practice_repository.dart';
 import '../domain/practice_repository.dart';
 import '../domain/review_record.dart';
 import '../domain/spaced_repetition_scheduler.dart';
+import 'achievement_providers.dart';
+import 'learning_level_controller.dart';
 
 /// Pure spaced-repetition scheduler instance.
 final spacedRepetitionSchedulerProvider = Provider<SpacedRepetitionScheduler>(
@@ -58,6 +60,7 @@ class ReviewRecordsNotifier extends AsyncNotifier<Map<String, ReviewRecord>> {
 
         final updatedMap = await repository.saveReviewRecord(updatedRecord);
         state = AsyncData(updatedMap);
+        ref.read(unlockedAchievementsProvider.notifier).notifyEvaluate();
         completer.complete(updatedRecord);
       } catch (error, stackTrace) {
         completer.completeError(error, stackTrace);
@@ -74,7 +77,8 @@ final reviewRecordsProvider =
     );
 
 /// Computes the deterministic review queue (overdue -> due -> new) over all
-/// published vocabulary.
+/// published vocabulary, prioritizing the learner's selected learning level
+/// within each tier without removing existing due/overdue review records.
 final dueReviewQueueProvider = FutureProvider<List<VocabularyWord>>((
   ref,
 ) async {
@@ -83,9 +87,15 @@ final dueReviewQueueProvider = FutureProvider<List<VocabularyWord>>((
       .getAllPublishedWords();
   final records = await ref.watch(reviewRecordsProvider.future);
   final scheduler = ref.watch(spacedRepetitionSchedulerProvider);
+  final level = ref.watch(learningLevelProvider).level;
   final now = ref.watch(clockProvider)();
 
-  return scheduler.buildReviewQueue(words: words, records: records, now: now);
+  return scheduler.buildReviewQueue(
+    words: words,
+    records: records,
+    now: now,
+    preferredDifficulty: level.wordDifficulty,
+  );
 });
 
 /// Computes live counts for new, due, overdue, and scheduled words.

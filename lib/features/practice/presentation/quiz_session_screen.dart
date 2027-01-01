@@ -10,8 +10,12 @@ import '../../../core/widgets/lexivora_card.dart';
 import '../../../core/widgets/lexivora_progress_indicator.dart';
 import '../../../core/widgets/responsive_page.dart';
 import '../../../core/widgets/state_views.dart';
+import '../../vocabulary/application/meaning_language_controller.dart';
 import '../../vocabulary/application/vocabulary_providers.dart';
 import '../../vocabulary/domain/vocabulary_word.dart';
+import '../../vocabulary/presentation/widgets/audio_playback_button.dart';
+import '../../vocabulary/presentation/widgets/localized_meaning_block.dart';
+import '../../vocabulary/presentation/widgets/pronunciation_display.dart';
 import '../application/learning_level_controller.dart';
 import '../application/quiz_providers.dart';
 import '../domain/quiz_models.dart';
@@ -53,6 +57,7 @@ class _QuizSessionScreenState extends ConsumerState<QuizSessionScreen> {
   Widget build(BuildContext context) {
     final wordsAsync = ref.watch(allPublishedWordsProvider);
     final session = ref.watch(quizSessionProvider);
+    final meaningLanguage = ref.watch(meaningLanguageProvider);
     final controller = ref.read(quizSessionProvider.notifier);
     final textTheme = Theme.of(context).textTheme;
 
@@ -153,31 +158,47 @@ class _QuizSessionScreenState extends ConsumerState<QuizSessionScreen> {
                       AppSpacing.md,
                     ),
                     child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
                         LexivoraCard(
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              Text(
-                                question.word.partOfSpeech,
-                                style: textTheme.labelSmall?.copyWith(
-                                  color: AppColors.primary,
-                                  fontWeight: FontWeight.w600,
-                                ),
+                              Row(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Text(
+                                          question.word.partOfSpeech,
+                                          style: textTheme.labelSmall?.copyWith(
+                                            color: AppColors.primary,
+                                            fontWeight: FontWeight.w600,
+                                          ),
+                                        ),
+                                        const SizedBox(height: AppSpacing.xs),
+                                        Text(
+                                          question.word.word,
+                                          style: textTheme.displayMedium,
+                                        ),
+                                        const SizedBox(height: AppSpacing.xxs),
+                                        PronunciationDisplay.fromPronunciation(
+                                          pronunciation:
+                                              question.word.pronunciation,
+                                          fallbackPhonetic:
+                                              question.word.phonetic,
+                                          compact: true,
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                  const SizedBox(width: AppSpacing.sm),
+                                  AudioIconButton(word: question.word),
+                                ],
                               ),
-                              const SizedBox(height: AppSpacing.xs),
-                              Text(
-                                question.word.word,
-                                style: textTheme.displayMedium,
-                              ),
-                              if (question.word.phonetic != null) ...[
-                                const SizedBox(height: AppSpacing.xxs),
-                                Text(
-                                  question.word.phonetic!,
-                                  style: textTheme.bodySmall,
-                                ),
-                              ],
                               const SizedBox(height: AppSpacing.sm),
                               Text(
                                 'Choose the best meaning.',
@@ -229,6 +250,10 @@ class _QuizSessionScreenState extends ConsumerState<QuizSessionScreen> {
                                   style: textTheme.bodyMedium?.copyWith(
                                     color: AppColors.textPrimary,
                                   ),
+                                ),
+                                LocalizedMeaningBlock(
+                                  word: question.word,
+                                  language: meaningLanguage,
                                 ),
                               ],
                             ),

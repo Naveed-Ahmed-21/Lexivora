@@ -1,4 +1,5 @@
 import '../../practice/domain/learning_level.dart';
+import 'structured_speaking_mode.dart';
 
 /// Supported speaking practice exercise categories.
 enum SpeakingExerciseType {
@@ -110,10 +111,17 @@ class SpeakingExercise {
     required this.instruction,
     this.wordId,
     this.phonetic,
+    this.ipa,
+    this.ipaAlternative,
+    this.pronunciationLocale,
     this.partOfSpeech,
     this.meaning,
     this.exampleSentence,
     this.sampleResponse,
+    this.structuredMode,
+    this.scenario,
+    this.talkingPoints = const [],
+    this.targetDurationSeconds,
   });
 
   final String id;
@@ -126,13 +134,31 @@ class SpeakingExercise {
   final String targetText;
   final String instruction;
 
-  /// Associated vocabulary ID when derived from the 300-word library.
+  /// Associated vocabulary ID when derived from the vocabulary library.
   final String? wordId;
   final String? phonetic;
+  final String? ipa;
+  final String? ipaAlternative;
+  final String? pronunciationLocale;
   final String? partOfSpeech;
   final String? meaning;
   final String? exampleSentence;
   final String? sampleResponse;
+
+  /// Optional structured mode (`dailyConversation`, `interviewPractice`,
+  /// `meetingPractice`, `oneMinuteSpeaking`).
+  final StructuredSpeakingMode? structuredMode;
+
+  /// Optional scenario or topic context for structured speaking prompts.
+  final String? scenario;
+
+  /// Optional bulleted talking points or helpful phrases (encourages natural
+  /// speaking without memorizing scripts).
+  final List<String> talkingPoints;
+
+  /// Optional target active listening duration in seconds (e.g., `60` for
+  /// one-minute speaking).
+  final int? targetDurationSeconds;
 
   /// Text played by device TTS when the learner taps **Listen**.
   String get ttsText {
@@ -162,6 +188,13 @@ class SpeakingAttempt {
     this.sessionId,
     this.wordId,
     this.retryCount = 0,
+    this.durationMs,
+    this.wordsPerMinute,
+    this.wordMatchPercent,
+    this.structuredMode,
+    this.exerciseTitle,
+    this.targetDurationSeconds,
+    this.reachedTargetDuration,
   });
 
   final String attemptId;
@@ -180,9 +213,32 @@ class SpeakingAttempt {
   /// Shared identifier linking attempts completed inside the same session.
   final String? sessionId;
 
-  /// Vocabulary word ID when derived from the 300-word library.
+  /// Vocabulary word ID when derived from the vocabulary library.
   final String? wordId;
   final int retryCount;
+
+  /// Active listening duration in milliseconds when reliably measured.
+  final int? durationMs;
+
+  /// Speaking pace in words per minute when duration and transcript are valid.
+  final int? wordsPerMinute;
+
+  /// Recognized-word coverage (`0..100`) for word/sentence exercises only.
+  /// Never represents phoneme-level pronunciation accuracy.
+  final int? wordMatchPercent;
+
+  /// Optional structured speaking mode (`daily_conversation`, etc.).
+  final StructuredSpeakingMode? structuredMode;
+
+  /// Optional human-readable exercise title captured at completion time.
+  final String? exerciseTitle;
+
+  /// Optional target active listening duration in seconds (e.g., `60`).
+  final int? targetDurationSeconds;
+
+  /// Whether active listening duration reached [targetDurationSeconds].
+  /// Does not prove continuous speech for the entire duration.
+  final bool? reachedTargetDuration;
 
   String get statusLabel {
     if (exerciseType == SpeakingExerciseType.conversation) {
@@ -216,6 +272,15 @@ class SpeakingAttempt {
       'sessionId': sessionId,
       'wordId': wordId,
       'retryCount': retryCount,
+      if (durationMs != null) 'durationMs': durationMs,
+      if (wordsPerMinute != null) 'wordsPerMinute': wordsPerMinute,
+      if (wordMatchPercent != null) 'wordMatchPercent': wordMatchPercent,
+      if (structuredMode != null) 'structuredMode': structuredMode!.key,
+      if (exerciseTitle != null) 'exerciseTitle': exerciseTitle,
+      if (targetDurationSeconds != null)
+        'targetDurationSeconds': targetDurationSeconds,
+      if (reachedTargetDuration != null)
+        'reachedTargetDuration': reachedTargetDuration,
     };
   }
 
@@ -282,6 +347,49 @@ class SpeakingAttempt {
       return null;
     }
 
+    final durationMs = _parseOptionalPositiveInt(raw['durationMs']);
+    if (raw['durationMs'] != null && durationMs == null) return null;
+
+    final wordsPerMinute = _parseOptionalPositiveInt(raw['wordsPerMinute']);
+    if (raw['wordsPerMinute'] != null && wordsPerMinute == null) return null;
+
+    final wordMatchPercent = _parseOptionalPercent(raw['wordMatchPercent']);
+    if (raw['wordMatchPercent'] != null && wordMatchPercent == null) {
+      return null;
+    }
+    if (exerciseType == SpeakingExerciseType.conversation &&
+        wordMatchPercent != null) {
+      return null;
+    }
+    if (rawRecognized.trim().isEmpty && wordMatchPercent != null) {
+      return null;
+    }
+
+    StructuredSpeakingMode? structuredMode;
+    final rawStructuredMode = raw['structuredMode'];
+    if (rawStructuredMode != null) {
+      if (rawStructuredMode is! String) return null;
+      structuredMode = StructuredSpeakingMode.tryFromKey(rawStructuredMode);
+      if (structuredMode == null) return null;
+    }
+
+    String? exerciseTitle;
+    final rawTitle = raw['exerciseTitle'];
+    if (rawTitle != null) {
+      if (rawTitle is! String || rawTitle.trim().isEmpty) return null;
+      exerciseTitle = rawTitle.trim();
+    }
+
+    final targetDurationSeconds = _parseOptionalPositiveInt(
+      raw['targetDurationSeconds'],
+    );
+    if (raw['targetDurationSeconds'] != null && targetDurationSeconds == null) {
+      return null;
+    }
+
+    final rawReached = raw['reachedTargetDuration'];
+    if (rawReached != null && rawReached is! bool) return null;
+
     return SpeakingAttempt(
       attemptId: attemptId,
       exerciseId: exerciseId,
@@ -295,7 +403,32 @@ class SpeakingAttempt {
       sessionId: (rawSessionId as String?)?.trim(),
       wordId: (rawWordId as String?)?.trim(),
       retryCount: retryCount,
+      durationMs: durationMs,
+      wordsPerMinute: wordsPerMinute,
+      wordMatchPercent: wordMatchPercent,
+      structuredMode: structuredMode,
+      exerciseTitle: exerciseTitle,
+      targetDurationSeconds: targetDurationSeconds,
+      reachedTargetDuration: rawReached as bool?,
     );
+  }
+
+  static int? _parseOptionalPositiveInt(Object? raw) {
+    if (raw == null) return null;
+    if (raw is! num || !raw.isFinite) return null;
+    final value = raw.toInt();
+    if (value <= 0 || value.toDouble() != raw.toDouble()) return null;
+    return value;
+  }
+
+  static int? _parseOptionalPercent(Object? raw) {
+    if (raw == null) return null;
+    if (raw is! num || !raw.isFinite) return null;
+    final value = raw.toInt();
+    if (value < 0 || value > 100 || value.toDouble() != raw.toDouble()) {
+      return null;
+    }
+    return value;
   }
 
   static String? _nonEmptyString(Object? value) {
@@ -316,6 +449,8 @@ class SpeakingStats {
     required this.wordsPracticedCount,
     required this.comparedAttemptCount,
     required this.matchedAttemptCount,
+    this.totalDurationMs = 0,
+    this.totalRecognizedWordCount = 0,
   });
 
   static const SpeakingStats empty = SpeakingStats(
@@ -324,6 +459,8 @@ class SpeakingStats {
     wordsPracticedCount: 0,
     comparedAttemptCount: 0,
     matchedAttemptCount: 0,
+    totalDurationMs: 0,
+    totalRecognizedWordCount: 0,
   );
 
   final int completedSessions;
@@ -331,6 +468,18 @@ class SpeakingStats {
   final int wordsPracticedCount;
   final int comparedAttemptCount;
   final int matchedAttemptCount;
+  final int totalDurationMs;
+  final int totalRecognizedWordCount;
+
+  /// Compact formatted total listening/speaking duration (e.g. `2m 15s`).
+  String get formattedTotalDuration {
+    final totalSeconds = (totalDurationMs / 1000).round();
+    if (totalSeconds <= 0) return '0s';
+    final minutes = totalSeconds ~/ 60;
+    final seconds = totalSeconds % 60;
+    if (minutes == 0) return '${seconds}s';
+    return '${minutes}m ${seconds.toString().padLeft(2, '0')}s';
+  }
 
   /// Ratio of exact normalized transcription matches over compared word and
   /// sentence attempts, or `null` when none have been recorded yet.
@@ -361,6 +510,8 @@ class SpeakingStats {
     final wordIds = <String>{};
     var comparedCount = 0;
     var matchedCount = 0;
+    var totalDurationMs = 0;
+    var totalRecognizedWordCount = 0;
 
     for (final attempt in uniqueById.values) {
       final sessionKey =
@@ -371,6 +522,17 @@ class SpeakingStats {
 
       if (attempt.wordId != null && attempt.wordId!.trim().isNotEmpty) {
         wordIds.add(attempt.wordId!.trim());
+      }
+
+      if (attempt.durationMs != null && attempt.durationMs! > 0) {
+        totalDurationMs += attempt.durationMs!;
+      }
+      final trimmedTranscript = attempt.recognizedText.trim();
+      if (trimmedTranscript.isNotEmpty) {
+        totalRecognizedWordCount += trimmedTranscript
+            .split(RegExp(r'\s+'))
+            .where((t) => t.isNotEmpty)
+            .length;
       }
 
       if (attempt.exerciseType != SpeakingExerciseType.conversation &&
@@ -388,6 +550,8 @@ class SpeakingStats {
       wordsPracticedCount: wordIds.length,
       comparedAttemptCount: comparedCount,
       matchedAttemptCount: matchedCount,
+      totalDurationMs: totalDurationMs,
+      totalRecognizedWordCount: totalRecognizedWordCount,
     );
   }
 }

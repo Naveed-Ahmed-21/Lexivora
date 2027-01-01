@@ -12,7 +12,9 @@ import '../../../core/widgets/lexivora_progress_indicator.dart';
 import '../../../core/widgets/responsive_page.dart';
 import '../../../core/widgets/section_header.dart';
 import '../../../core/widgets/state_views.dart';
+import '../../auth/application/auth_providers.dart';
 import '../../speaking/application/accent_controller.dart';
+import '../../vocabulary/application/meaning_language_controller.dart';
 import '../application/learning_level_controller.dart';
 import '../application/review_providers.dart';
 import '../domain/spaced_repetition_scheduler.dart';
@@ -27,6 +29,8 @@ class PracticeHomeScreen extends ConsumerWidget {
     final summaryAsync = ref.watch(reviewQueueSummaryProvider);
     final levelState = ref.watch(learningLevelProvider);
     final accentState = ref.watch(accentSelectionProvider).asData?.value;
+    final meaningLanguage = ref.watch(meaningLanguageProvider);
+    final authState = ref.watch(authControllerProvider);
     final textTheme = Theme.of(context).textTheme;
 
     return Scaffold(
@@ -69,11 +73,31 @@ class PracticeHomeScreen extends ConsumerWidget {
                   AppSpacing.xl,
                 ),
                 children: [
-                  Text('Practice', style: textTheme.headlineMedium),
-                  const SizedBox(height: AppSpacing.xs),
-                  Text(
-                    'Active recall and spaced-repetition reviews.',
-                    style: textTheme.bodyMedium,
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text('Practice', style: textTheme.headlineMedium),
+                            const SizedBox(height: AppSpacing.xs),
+                            Text(
+                              'Active recall and spaced-repetition reviews.',
+                              style: textTheme.bodyMedium,
+                            ),
+                          ],
+                        ),
+                      ),
+                      IconButton(
+                        tooltip: 'Settings',
+                        icon: const Icon(
+                          Icons.settings_outlined,
+                          color: AppColors.textPrimary,
+                        ),
+                        onPressed: () => context.push(AppRoutes.settings),
+                      ),
+                    ],
                   ),
                   const SizedBox(height: AppSpacing.lg),
                   _ReviewSummaryCard(
@@ -211,7 +235,7 @@ class PracticeHomeScreen extends ConsumerWidget {
                     ),
                   ),
                   const SizedBox(height: AppSpacing.lg),
-                  const SectionHeader(title: 'Preferences'),
+                  const SectionHeader(title: 'Progress'),
                   const SizedBox(height: AppSpacing.sm),
                   LexivoraCard(
                     onTap: () => context.push(AppRoutes.progress),
@@ -243,6 +267,8 @@ class PracticeHomeScreen extends ConsumerWidget {
                       ],
                     ),
                   ),
+                  const SizedBox(height: AppSpacing.lg),
+                  const SectionHeader(title: 'Preferences'),
                   const SizedBox(height: AppSpacing.sm),
                   LexivoraCard(
                     onTap: () => context.push(AppRoutes.learningLevel),
@@ -299,6 +325,111 @@ class PracticeHomeScreen extends ConsumerWidget {
                               Text(
                                 accentState?.summaryLabel ??
                                     'Tap to check available device voices',
+                                style: textTheme.bodyMedium?.copyWith(
+                                  color: AppColors.primary,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(width: AppSpacing.sm),
+                        const Icon(
+                          Icons.chevron_right_rounded,
+                          color: AppColors.textMuted,
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: AppSpacing.sm),
+                  LexivoraCard(
+                    onTap: () => context.push(AppRoutes.meaningLanguage),
+                    padding: const EdgeInsets.all(AppSpacing.md),
+                    semanticLabel:
+                        'Meaning language: ${meaningLanguage.englishLabel}. Tap to change.',
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                'Meaning language',
+                                style: textTheme.titleSmall,
+                              ),
+                              const SizedBox(height: AppSpacing.xs),
+                              Text(
+                                meaningLanguage.code == 'en'
+                                    ? 'English'
+                                    : '${meaningLanguage.englishLabel} (${meaningLanguage.nativeLabel})',
+                                style: textTheme.bodyMedium?.copyWith(
+                                  color: AppColors.primary,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(width: AppSpacing.sm),
+                        const Icon(
+                          Icons.chevron_right_rounded,
+                          color: AppColors.textMuted,
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: AppSpacing.sm),
+                  LexivoraCard(
+                    onTap: () => context.push(AppRoutes.placementAssessment),
+                    padding: const EdgeInsets.all(AppSpacing.md),
+                    semanticLabel: 'Placement check. Take a short vocabulary and optional speaking readiness check.',
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                'Placement check',
+                                style: textTheme.titleSmall,
+                              ),
+                              const SizedBox(height: AppSpacing.xs),
+                              Text(
+                                'Check your level with 9 quick vocabulary questions',
+                                style: textTheme.bodyMedium?.copyWith(
+                                  color: AppColors.primary,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(width: AppSpacing.sm),
+                        const Icon(
+                          Icons.chevron_right_rounded,
+                          color: AppColors.textMuted,
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: AppSpacing.sm),
+                  LexivoraCard(
+                    onTap: () => context.push(AppRoutes.account),
+                    padding: const EdgeInsets.all(AppSpacing.md),
+                    semanticLabel:
+                        'Account and cloud sync. ${authState.isSignedIn ? "Signed in as ${authState.user!.email}." : "Guest mode offline-first."} Tap to manage.',
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                'Account & cloud sync',
+                                style: textTheme.titleSmall,
+                              ),
+                              const SizedBox(height: AppSpacing.xs),
+                              Text(
+                                authState.isSignedIn
+                                    ? authState.user!.email
+                                    : 'Guest mode — optional cloud backup',
                                 style: textTheme.bodyMedium?.copyWith(
                                   color: AppColors.primary,
                                 ),

@@ -836,7 +836,7 @@ const List<VocabularyWord> kAdditionalBeginnerWords = [
     phonetic: 'in-VYTE',
     examples: ['We plan to invite two guest speakers to the workshop.'],
     synonyms: ['ask', 'welcome'],
-    antonyms: [],
+    antonyms: ['exclude'],
     difficulty: WordDifficulty.beginner,
   ),
   VocabularyWord(

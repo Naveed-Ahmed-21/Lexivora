@@ -387,6 +387,44 @@ class _PersonalizationStep extends StatelessWidget {
             ),
           ),
         ),
+        const SizedBox(height: AppSpacing.sm),
+        LexivoraCard(
+          onTap: () => context.push(AppRoutes.placementAssessment),
+          padding: const EdgeInsets.all(AppSpacing.md),
+          semanticLabel: 'Optional placement check. Take a short 3-minute check to find your starting level.',
+          child: Row(
+            children: [
+              const Icon(
+                Icons.quiz_outlined,
+                size: 20,
+                color: AppColors.primary,
+              ),
+              const SizedBox(width: AppSpacing.sm),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Take placement check (optional)',
+                      style: textTheme.titleSmall?.copyWith(
+                        color: AppColors.primary,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      '9 quick words to recommend Beginner, Intermediate, or Advanced.',
+                      style: textTheme.bodySmall,
+                    ),
+                  ],
+                ),
+              ),
+              const Icon(
+                Icons.chevron_right_rounded,
+                color: AppColors.textMuted,
+              ),
+            ],
+          ),
+        ),
       ],
     );
   }

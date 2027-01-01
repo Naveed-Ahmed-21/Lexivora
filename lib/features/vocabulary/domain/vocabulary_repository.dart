@@ -16,9 +16,14 @@ abstract interface class VocabularyRepository {
 
   /// Returns a stable 10-word session for the local calendar date of [now].
   ///
-  /// Repeated calls and app restarts on the same local date must return the
-  /// same ordered list of words.
-  Future<DailySession> getOrCreateDailySession({DateTime? now});
+  /// When [preferredDifficulty] is provided, words matching that difficulty are
+  /// prioritized and persisted per date+level without discarding completed word
+  /// records stored for [now]'s date. Repeated calls and app restarts on the
+  /// same local date and level must return the same ordered list of words.
+  Future<DailySession> getOrCreateDailySession({
+    DateTime? now,
+    WordDifficulty? preferredDifficulty,
+  });
 
   /// Toggles completion state for [wordId] on [dateKey] and returns the
   /// updated completed word IDs.

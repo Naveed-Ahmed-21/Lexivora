@@ -14,14 +14,22 @@ import '../../../core/widgets/lexivora_progress_indicator.dart';
 import '../../../core/widgets/responsive_page.dart';
 import '../../../core/widgets/section_header.dart';
 import '../../../core/widgets/state_views.dart';
+import '../../../shared/providers/app_providers.dart';
+import '../application/achievement_providers.dart';
 import '../application/learning_level_controller.dart';
 import '../application/progress_providers.dart';
 import '../application/quiz_providers.dart';
+import '../application/recommendation_providers.dart';
 import '../application/review_providers.dart';
+import '../application/streak_challenge_providers.dart';
 import '../../speaking/application/speaking_providers.dart';
 import '../../speaking/domain/speaking_models.dart';
+import '../domain/achievements_and_weekly.dart';
+import '../domain/learning_streak_and_challenge.dart';
 import '../domain/progress_aggregator.dart';
+import '../domain/progress_analytics.dart';
 import '../domain/quiz_models.dart';
+import '../domain/vocabulary_mastery.dart';
 
 /// Displays real learning progress, visualizations, and persisted session
 /// history across daily vocabulary, flashcards, MCQ, matching, and sentence
@@ -41,6 +49,15 @@ class ProgressDashboardScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final snapshotAsync = ref.watch(progressSnapshotProvider);
     final levelState = ref.watch(learningLevelProvider);
+    final streak = ref.watch(effectiveStreakProvider);
+    final challenge = ref.watch(thirtyDayChallengeProvider);
+    final weeklyChallenge = ref.watch(weeklyChallengeProvider);
+    final achievements = ref.watch(achievementProgressListProvider);
+    final unlockedCount = achievements.where((a) => a.isUnlocked).length;
+    final masteryAsync = ref.watch(vocabularyMasterySummaryProvider);
+    final selectedRange = ref.watch(analyticsRangeProvider);
+    final analyticsAsync = ref.watch(windowedAnalyticsProvider);
+    final now = ref.watch(clockProvider)();
     final textTheme = Theme.of(context).textTheme;
 
     return Scaffold(
@@ -93,6 +110,62 @@ class ProgressDashboardScreen extends ConsumerWidget {
                   levelLabel: levelState.hasExplicitSelection
                       ? levelState.level.label
                       : '${levelState.level.label} (default)',
+                ),
+                const SizedBox(height: AppSpacing.lg),
+                const SectionHeader(
+                  title: 'Vocabulary mastery',
+                  subtitle: 'Based on real spaced-repetition recall history',
+                ),
+                const SizedBox(height: AppSpacing.sm),
+                _VocabularyMasteryCard(
+                  summary:
+                      masteryAsync.asData?.value ??
+                      VocabularyMasterySummary.empty,
+                ),
+                const SizedBox(height: AppSpacing.lg),
+                const SectionHeader(
+                  title: 'Practice analytics',
+                  subtitle: 'Filter real recorded activity by timeframe',
+                ),
+                const SizedBox(height: AppSpacing.sm),
+                _WindowedAnalyticsCard(
+                  selectedRange: selectedRange,
+                  analytics: analyticsAsync.asData?.value,
+                  onSelectRange: (range) =>
+                      ref.read(analyticsRangeProvider.notifier).select(range),
+                ),
+                const SizedBox(height: AppSpacing.lg),
+                SectionHeader(
+                  title: 'Streaks & 30-day challenge',
+                  trailing: TextButton(
+                    onPressed: () => context.push(AppRoutes.challenge),
+                    child: const Text('View challenge'),
+                  ),
+                ),
+                const SizedBox(height: AppSpacing.sm),
+                _StreakChallengeCard(
+                  streak: streak,
+                  challenge: challenge,
+                  onTap: () => context.push(AppRoutes.challenge),
+                ),
+                const SizedBox(height: AppSpacing.lg),
+                const SectionHeader(
+                  title: 'Weekly challenge',
+                  subtitle: 'Monday to Sunday (local time)',
+                ),
+                const SizedBox(height: AppSpacing.sm),
+                _WeeklyChallengeCard(challenge: weeklyChallenge, now: now),
+                const SizedBox(height: AppSpacing.lg),
+                SectionHeader(
+                  title: 'Achievements',
+                  subtitle: '$unlockedCount / ${achievements.length} unlocked',
+                ),
+                const SizedBox(height: AppSpacing.sm),
+                _AchievementsSection(
+                  achievements: achievements,
+                  onOpenDetail: (achievementId) => context.push(
+                    AppRoutes.achievementDetailPath(achievementId),
+                  ),
                 ),
                 const SizedBox(height: AppSpacing.lg),
                 const SectionHeader(
@@ -175,6 +248,511 @@ class ProgressDashboardScreen extends ConsumerWidget {
           ),
         ),
       ),
+    );
+  }
+}
+
+class _VocabularyMasteryCard extends StatelessWidget {
+  const _VocabularyMasteryCard({required this.summary});
+
+  final VocabularyMasterySummary summary;
+
+  @override
+  Widget build(BuildContext context) {
+    final textTheme = Theme.of(context).textTheme;
+
+    return LexivoraCard(
+      padding: const EdgeInsets.all(AppSpacing.md),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Wrap(
+            spacing: AppSpacing.lg,
+            runSpacing: AppSpacing.sm,
+            children: [
+              _CompactStat(
+                label: 'Mastered',
+                value: '${summary.masteredCount}',
+                textTheme: textTheme,
+              ),
+              _CompactStat(
+                label: 'Familiar',
+                value: '${summary.familiarCount}',
+                textTheme: textTheme,
+              ),
+              _CompactStat(
+                label: 'Learning',
+                value: '${summary.learningCount}',
+                textTheme: textTheme,
+              ),
+              _CompactStat(
+                label: 'New',
+                value: '${summary.newCount}',
+                textTheme: textTheme,
+              ),
+              _CompactStat(
+                label: 'Due now',
+                value: '${summary.dueCount}',
+                textTheme: textTheme,
+              ),
+            ],
+          ),
+          const SizedBox(height: AppSpacing.md),
+          LexivoraProgressBar(
+            value: summary.masteredRatio,
+            height: 6,
+            fillColor: AppColors.primary,
+            semanticLabel:
+                '${summary.masteredCount} of ${summary.totalWords} words mastered',
+          ),
+          const SizedBox(height: AppSpacing.xs),
+          Text(
+            '${summary.masteredCount} of ${summary.totalWords} words mastered '
+            '(opening a word never marks it mastered).',
+            style: textTheme.bodySmall,
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _WindowedAnalyticsCard extends StatelessWidget {
+  const _WindowedAnalyticsCard({
+    required this.selectedRange,
+    required this.analytics,
+    required this.onSelectRange,
+  });
+
+  final AnalyticsRange selectedRange;
+  final WindowedAnalyticsSnapshot? analytics;
+  final ValueChanged<AnalyticsRange> onSelectRange;
+
+  @override
+  Widget build(BuildContext context) {
+    final textTheme = Theme.of(context).textTheme;
+
+    return LexivoraCard(
+      padding: const EdgeInsets.all(AppSpacing.md),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Wrap(
+            spacing: AppSpacing.xs,
+            runSpacing: AppSpacing.xs,
+            children: [
+              for (final range in AnalyticsRange.values)
+                ChoiceChip(
+                  label: Text(range.label),
+                  selected: range == selectedRange,
+                  onSelected: (_) => onSelectRange(range),
+                  selectedColor: AppColors.primaryTint,
+                  labelStyle: textTheme.labelSmall?.copyWith(
+                    color: range == selectedRange
+                        ? AppColors.primary
+                        : AppColors.textSecondary,
+                    fontWeight: range == selectedRange
+                        ? FontWeight.w600
+                        : FontWeight.w400,
+                  ),
+                  side: BorderSide(
+                    color: range == selectedRange
+                        ? AppColors.primary
+                        : AppColors.border,
+                  ),
+                ),
+            ],
+          ),
+          const SizedBox(height: AppSpacing.md),
+          if (analytics == null)
+            Text('Loading analytics...', style: textTheme.bodySmall)
+          else
+            Wrap(
+              spacing: AppSpacing.lg,
+              runSpacing: AppSpacing.sm,
+              children: [
+                _CompactStat(
+                  label: 'Practice sessions',
+                  value: '${analytics!.practiceSessions}',
+                  textTheme: textTheme,
+                ),
+                _CompactStat(
+                  label: 'Quiz accuracy',
+                  value: analytics!.accuracyPercent == null
+                      ? '—'
+                      : '${analytics!.accuracyPercent}%',
+                  textTheme: textTheme,
+                ),
+                _CompactStat(
+                  label: 'Speaking sessions',
+                  value: '${analytics!.speakingSessions}',
+                  textTheme: textTheme,
+                ),
+                _CompactStat(
+                  label: 'Speaking time',
+                  value: analytics!.formattedSpeakingDuration,
+                  textTheme: textTheme,
+                ),
+                _CompactStat(
+                  label: 'Active days',
+                  value: '${analytics!.activeDays}',
+                  textTheme: textTheme,
+                ),
+              ],
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class _StreakChallengeCard extends StatelessWidget {
+  const _StreakChallengeCard({
+    required this.streak,
+    required this.challenge,
+    required this.onTap,
+  });
+
+  final EffectiveStreak streak;
+  final ThirtyDayChallengeState challenge;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final textTheme = Theme.of(context).textTheme;
+
+    return LexivoraCard(
+      onTap: onTap,
+      padding: const EdgeInsets.all(AppSpacing.md),
+      semanticLabel:
+          'Current streak ${streak.currentStreak} days, best streak ${streak.bestStreak} days. 30-day challenge: ${challenge.completedCount} completed, ${challenge.remainingDays} remaining. Tap to open challenge details.',
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Wrap(
+            spacing: AppSpacing.lg,
+            runSpacing: AppSpacing.sm,
+            children: [
+              _CompactStat(
+                label: 'Current streak',
+                value: streak.currentStreak == 1
+                    ? '1 day'
+                    : '${streak.currentStreak} days',
+                textTheme: textTheme,
+              ),
+              _CompactStat(
+                label: 'Best streak',
+                value: streak.bestStreak == 1
+                    ? '1 day'
+                    : '${streak.bestStreak} days',
+                textTheme: textTheme,
+              ),
+              _CompactStat(
+                label: 'Completed days',
+                value: '${challenge.completedCount}',
+                textTheme: textTheme,
+              ),
+              _CompactStat(
+                label: 'Remaining days',
+                value: '${challenge.remainingDays}',
+                textTheme: textTheme,
+              ),
+            ],
+          ),
+          const SizedBox(height: AppSpacing.md),
+          LexivoraProgressBar(
+            value: challenge.progress,
+            height: 6,
+            fillColor: AppColors.primary,
+            semanticLabel:
+                '30-day challenge progress: ${challenge.completedCount} of 30 days completed',
+          ),
+          const SizedBox(height: AppSpacing.xs),
+          Text(
+            challenge.isComplete
+                ? '30 of 30 challenge days complete'
+                : '${challenge.completedCount} of 30 challenge days completed',
+            style: textTheme.bodySmall,
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _WeeklyChallengeCard extends StatelessWidget {
+  const _WeeklyChallengeCard({required this.challenge, required this.now});
+
+  final WeeklyChallengeState challenge;
+  final DateTime now;
+
+  @override
+  Widget build(BuildContext context) {
+    final textTheme = Theme.of(context).textTheme;
+    final def = challenge.definition;
+    final remaining = LocalWeekHelper.remainingDaysAfterToday(now);
+    final remainingText = switch (remaining) {
+      0 => 'Ends today',
+      1 => '1 day left this week',
+      _ => '$remaining days left this week',
+    };
+    final completed = challenge.isComplete;
+
+    return LexivoraCard(
+      backgroundColor: completed ? AppColors.primaryTint : AppColors.surface,
+      borderColor: completed ? AppColors.primary : AppColors.border,
+      padding: const EdgeInsets.all(AppSpacing.md),
+      semanticLabel:
+          '${def.title}. ${challenge.clampedCount} of ${challenge.targetCount}. '
+          '${completed ? "Completed." : remainingText}',
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(def.title, style: textTheme.titleSmall),
+                    const SizedBox(height: AppSpacing.xxs),
+                    Text(def.description, style: textTheme.bodySmall),
+                  ],
+                ),
+              ),
+              if (completed) ...[
+                const SizedBox(width: AppSpacing.sm),
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: AppSpacing.sm,
+                    vertical: AppSpacing.xxs,
+                  ),
+                  decoration: const BoxDecoration(
+                    color: AppColors.primary,
+                    borderRadius: AppRadii.controlBorder,
+                  ),
+                  child: Text(
+                    'Completed',
+                    style: textTheme.labelSmall?.copyWith(
+                      color: AppColors.surface,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+              ],
+            ],
+          ),
+          const SizedBox(height: AppSpacing.md),
+          LexivoraProgressBar(
+            value: challenge.progress,
+            height: 6,
+            fillColor: AppColors.primary,
+            semanticLabel:
+                'Weekly challenge progress: ${challenge.clampedCount} of ${challenge.targetCount}',
+          ),
+          const SizedBox(height: AppSpacing.xs),
+          Wrap(
+            spacing: AppSpacing.md,
+            runSpacing: AppSpacing.xxs,
+            children: [
+              Text(
+                '${challenge.clampedCount} / ${challenge.targetCount}',
+                style: textTheme.bodySmall?.copyWith(
+                  color: completed ? AppColors.primary : AppColors.textPrimary,
+                  fontWeight: FontWeight.w600,
+                  fontFeatures: const [FontFeature.tabularFigures()],
+                ),
+              ),
+              Text(
+                completed ? 'Goal reached for this week' : remainingText,
+                style: textTheme.bodySmall,
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _AchievementsSection extends StatelessWidget {
+  const _AchievementsSection({
+    required this.achievements,
+    required this.onOpenDetail,
+  });
+
+  final List<AchievementProgress> achievements;
+  final ValueChanged<String> onOpenDetail;
+
+  @override
+  Widget build(BuildContext context) {
+    final textTheme = Theme.of(context).textTheme;
+
+    if (achievements.isEmpty) {
+      return LexivoraCard(
+        padding: const EdgeInsets.all(AppSpacing.md),
+        child: Text(
+          'No achievements are available right now.',
+          style: textTheme.bodyMedium,
+        ),
+      );
+    }
+
+    return Column(
+      children: [
+        for (var i = 0; i < achievements.length; i++) ...[
+          if (i > 0) const SizedBox(height: AppSpacing.sm),
+          _AchievementRowCard(
+            progress: achievements[i],
+            onTap: () => onOpenDetail(achievements[i].definition.id),
+          ),
+        ],
+      ],
+    );
+  }
+}
+
+class _AchievementRowCard extends StatelessWidget {
+  const _AchievementRowCard({required this.progress, required this.onTap});
+
+  final AchievementProgress progress;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final textTheme = Theme.of(context).textTheme;
+    final def = progress.definition;
+    final unlocked = progress.isUnlocked;
+
+    return LexivoraCard(
+      onTap: onTap,
+      backgroundColor: unlocked ? AppColors.primaryTint : AppColors.surface,
+      borderColor: unlocked ? AppColors.primary : AppColors.border,
+      padding: const EdgeInsets.all(AppSpacing.md),
+      semanticLabel:
+          '${def.title}, ${unlocked ? "unlocked" : "locked"}, '
+          '${progress.clampedCurrent} of ${progress.target}. Tap for details.',
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.center,
+        children: [
+          Container(
+            width: 40,
+            height: 40,
+            decoration: BoxDecoration(
+              color: unlocked ? AppColors.primary : AppColors.surfaceMuted,
+              borderRadius: AppRadii.controlBorder,
+            ),
+            child: Icon(
+              unlocked
+                  ? Icons.workspace_premium_rounded
+                  : Icons.lock_outline_rounded,
+              size: 20,
+              color: unlocked ? AppColors.surface : AppColors.textMuted,
+            ),
+          ),
+          const SizedBox(width: AppSpacing.md),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Wrap(
+                  spacing: AppSpacing.xs,
+                  runSpacing: AppSpacing.xxs,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    Text(
+                      def.title,
+                      style: textTheme.titleSmall?.copyWith(
+                        color: unlocked
+                            ? AppColors.primary
+                            : AppColors.textPrimary,
+                      ),
+                    ),
+                    Text(def.category.label, style: textTheme.labelSmall),
+                  ],
+                ),
+                const SizedBox(height: AppSpacing.xxs),
+                Text(
+                  def.unlockCondition,
+                  style: textTheme.bodySmall,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                ),
+                if (unlocked) ...[
+                  const SizedBox(height: AppSpacing.xs),
+                  Text(
+                    progress.unlockedAt == null
+                        ? 'Unlocked'
+                        : 'Unlocked · ${DateFormat('d MMM y').format(progress.unlockedAt!)}',
+                    style: textTheme.labelSmall?.copyWith(
+                      color: AppColors.primary,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ] else ...[
+                  const SizedBox(height: AppSpacing.xs),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: LexivoraProgressBar(
+                          value: progress.ratio,
+                          height: 4,
+                          fillColor: AppColors.primary,
+                          semanticLabel:
+                              '${progress.clampedCurrent} of ${progress.target}',
+                        ),
+                      ),
+                      const SizedBox(width: AppSpacing.sm),
+                      Text(
+                        '${progress.clampedCurrent}/${progress.target}',
+                        style: textTheme.labelSmall?.copyWith(
+                          fontFeatures: const [FontFeature.tabularFigures()],
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ],
+            ),
+          ),
+          const SizedBox(width: AppSpacing.xs),
+          Icon(
+            unlocked ? Icons.check_circle_rounded : Icons.chevron_right_rounded,
+            size: 20,
+            color: unlocked ? AppColors.primary : AppColors.textMuted,
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _CompactStat extends StatelessWidget {
+  const _CompactStat({
+    required this.label,
+    required this.value,
+    required this.textTheme,
+  });
+
+  final String label;
+  final String value;
+  final TextTheme textTheme;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(label, style: textTheme.bodySmall),
+        const SizedBox(height: 2),
+        Text(
+          value,
+          style: textTheme.titleMedium?.copyWith(
+            fontFeatures: const [FontFeature.tabularFigures()],
+          ),
+        ),
+      ],
     );
   }
 }

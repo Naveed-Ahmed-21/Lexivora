@@ -1,25 +1,49 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../core/identity/app_identity.dart';
+import '../../core/identity/identity_providers.dart';
+import '../../core/services/firebase_initializer.dart';
 import '../../core/services/preferences_service.dart';
 import '../../core/services/speech_recognition_service.dart';
 import '../../core/services/tts_service.dart';
 
-/// Provides local preferences storage.
+/// Availability status for optional cloud services.
 ///
-/// Must be overridden in `main.dart` (with `SharedPreferencesService`) or in
-/// tests (with an in-memory fake).
+/// Defaults to [FirebaseInitStatus.missingConfig] so tests and local-only runs
+/// operate safely in guest mode without external configuration.
+final firebaseStatusProvider = Provider<FirebaseInitStatus>(
+  (ref) => FirebaseInitStatus.missingConfig,
+);
+
+/// Provides identity-scoped local preferences storage.
+///
+/// In production (`main.dart` overrides [rawSharedPreferencesProvider]), this
+/// provider reacts automatically to [activeIdentityProvider], guaranteeing
+/// strict storage isolation between guest, User A, User B, and logged-out
+/// empty scope (`scope__none__`).
+///
+/// Standalone unit/widget tests may continue overriding this provider directly.
 final preferencesServiceProvider = Provider<PreferencesService>((ref) {
-  throw UnimplementedError(
-    'preferencesServiceProvider must be overridden in ProviderScope.',
-  );
+  final rawPrefs = ref.watch(rawSharedPreferencesProvider);
+  if (rawPrefs == null) {
+    throw UnimplementedError(
+      'rawSharedPreferencesProvider (or preferencesServiceProvider) must be '
+      'overridden in ProviderScope.',
+    );
+  }
+  final identity = ref.watch(activeIdentityProvider);
+  final namespace = identity?.namespacePrefix ?? AppIdentity.emptyScopePrefix;
+  return SharedPreferencesService(rawPrefs, namespace: namespace);
 });
 
 /// Provides device text-to-speech playback behind a testable abstraction.
 final ttsServiceProvider = Provider<TtsService>((ref) {
-  final initialLocale = ref
-      .read(preferencesServiceProvider)
-      .preferredAccentLocale;
-  final service = FlutterTtsService(initialPreferredLocale: initialLocale);
+  final prefs = ref.read(preferencesServiceProvider);
+  final service = FlutterTtsService(
+    initialPreferredLocale: prefs.preferredAccentLocale,
+    initialPreferredVoiceName: prefs.preferredTtsVoiceName,
+    initialPreferredVoiceLocale: prefs.preferredTtsVoiceLocale,
+  );
   ref.onDispose(service.dispose);
   return service;
 });

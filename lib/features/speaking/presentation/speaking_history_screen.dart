@@ -130,7 +130,7 @@ class _HistoryCard extends StatelessWidget {
             crossAxisAlignment: WrapCrossAlignment.center,
             children: [
               Text(
-                attempt.exerciseType.label,
+                attempt.structuredMode?.label ?? attempt.exerciseType.label,
                 style: textTheme.labelMedium?.copyWith(
                   color: AppColors.primary,
                   fontWeight: FontWeight.w600,
@@ -141,7 +141,10 @@ class _HistoryCard extends StatelessWidget {
             ],
           ),
           const SizedBox(height: AppSpacing.sm),
-          Text(attempt.expectedText, style: textTheme.titleSmall),
+          Text(
+            attempt.exerciseTitle ?? attempt.expectedText,
+            style: textTheme.titleSmall,
+          ),
           const SizedBox(height: AppSpacing.xs),
           Text(
             isEmptySpeech
@@ -165,6 +168,30 @@ class _HistoryCard extends StatelessWidget {
                   fontWeight: FontWeight.w600,
                 ),
               ),
+              if (attempt.wordMatchPercent != null &&
+                  attempt.exerciseType != SpeakingExerciseType.conversation)
+                Text(
+                  '${attempt.wordMatchPercent}% coverage',
+                  style: textTheme.labelSmall,
+                ),
+              if (attempt.durationMs != null && attempt.durationMs! > 0)
+                Text(
+                  '${(attempt.durationMs! / 1000.0).toStringAsFixed(1)}s',
+                  style: textTheme.labelSmall,
+                ),
+              if (attempt.wordsPerMinute != null && attempt.wordsPerMinute! > 0)
+                Text(
+                  '${attempt.wordsPerMinute} WPM',
+                  style: textTheme.labelSmall,
+                ),
+              if (attempt.reachedTargetDuration != null &&
+                  attempt.targetDurationSeconds != null)
+                Text(
+                  attempt.reachedTargetDuration!
+                      ? '${attempt.targetDurationSeconds}s target reached'
+                      : 'Under ${attempt.targetDurationSeconds}s target',
+                  style: textTheme.labelSmall,
+                ),
               if (attempt.retryCount > 0)
                 Text(
                   attempt.retryCount == 1

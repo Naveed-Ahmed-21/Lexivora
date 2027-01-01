@@ -1,0 +1,867 @@
+rules_version = '2';
+
+// ===============================================================
+// Assumed Data Model — Lexivora (Firebase Spark Plan)
+// ===============================================================
+//
+// All private learner data is strictly owner-scoped under `users/{uid}`:
+// `request.auth != null && request.auth.uid == uid`.
+// Subcollections may be created during first-time guest migration before the
+// parent `users/{uid}` checkpoint document exists, so subcollection rules do
+// NOT require `exists(/databases/$(database)/documents/users/$(uid))`.
+//
+// Collection: users/{uid}
+// Document ID: Firebase Auth UID
+// Access: owner read/create/update/delete
+// Fields:
+//   - migrationState: map (optional)
+//       - version: int (required, 1..100)
+//       - targetUid: string (required, must equal path uid)
+//       - status: string (required, enum: idle | in_progress | completed | failed)
+//       - completedGroups: list (required, size <= 11, known entity group keys only)
+//       - uploadedCounts: map (required, size <= 11, known entity group keys only)
+//       - lastError: string | null (optional, length 0..1000)
+//       - updatedAt: ISO-8601 string | null (optional)
+//       - completedAt: ISO-8601 string | null (optional)
+//   - updatedAt: timestamp | ISO-8601 string (optional)
+//
+// Collection: users/{uid}/preferences/{docId}
+// Document ID: 'current' only
+// Access: owner read/create/update/delete
+// Fields:
+//   - hasCompletedOnboarding: bool (required)
+//   - displayName: string (required, length 0..100)
+//   - learningFocusKey: string (required, length 1..50)
+//   - learningLevelKey: string | null (optional, enum: beginner | intermediate | advanced)
+//   - preferredAccentLocale: string | null (optional, length 1..32)
+//   - preferredTtsVoiceName: string | null (optional, length 1..200)
+//   - preferredTtsVoiceLocale: string | null (optional, length 1..32)
+//   - preferredMeaningLanguage: string | null (optional, length 1..32)
+//   - updatedAt: timestamp | ISO-8601 string | null (optional)
+//
+// Collection: users/{uid}/dailySessions/{dateKey}
+// Document ID: YYYY-MM-DD or YYYY-MM-DD_(beginner|intermediate|advanced)
+// Access: owner read/create/update/delete
+// Fields:
+//   - dateKey: string (required, must match document ID)
+//   - wordIds: list (required, size <= 50)
+//   - completedWordIds: list (required, size <= 50)
+//
+// Collection: users/{uid}/wordProgress/{wordId}
+// Document ID: wordId (length 1..128)
+// Access: owner read/create/update/delete
+// Fields:
+//   - wordId: string (required, must match document ID, length 1..128)
+//   - timesReviewed: int (required, 0..1000000)
+//   - repetitions: int (required, 0..1000000)
+//   - intervalDays: int (required, 0..36500)
+//   - easeFactor: number (required, 1.3..3.0)
+//   - lapses: int (required, 0..1000000)
+//   - lastReviewedAt: ISO-8601 string | null (optional)
+//   - nextReviewAt: ISO-8601 string | null (optional)
+//   - lastRating: string | null (optional, enum: again | hard | good | easy)
+//
+// Collection: users/{uid}/quizAttempts/{attemptId}
+// Document ID: attemptId (length 1..128)
+// Access: owner read/create/update/delete (idempotent merge upload during migration)
+// Fields:
+//   - attemptId: string (required, immutable / matches document ID, length 1..128)
+//   - quizId: string (required, length 1..128)
+//   - completedAt: ISO-8601 string (required)
+//   - score: int (required, 0 <= score <= totalQuestions)
+//   - totalQuestions: int (required, 1..100)
+//   - answers: list (required, size == totalQuestions, <= 100)
+//
+// Collection: users/{uid}/speakingAttempts/{attemptId}
+// Document ID: attemptId (length 1..128)
+// Access: owner read/create/update/delete (raw audio binary fields strictly disallowed)
+// Fields:
+//   - attemptId: string (required, immutable / matches document ID, length 1..128)
+//   - exerciseId: string (required, length 1..128)
+//   - exerciseType: string (required, enum: word_pronunciation | sentence_speaking | conversation)
+//   - learningLevel: string (required, enum: beginner | intermediate | advanced)
+//   - expectedText: string (required, length 1..2000)
+//   - recognizedText: string (required, length 0..4000)
+//   - timestamp: ISO-8601 string (required)
+//   - transcriptionMatched: bool | null (optional; must be null/absent for conversation or empty transcript)
+//   - completed: bool (required)
+//   - sessionId: string | null (optional, length 1..128)
+//   - wordId: string | null (optional, length 1..128)
+//   - retryCount: int (required, 0..1000)
+//   - durationMs: number | null (optional, > 0 and <= 86400000)
+//   - wordsPerMinute: number | null (optional, > 0 and <= 1000)
+//   - wordMatchPercent: number | null (optional, 0..100; must be null/absent for conversation or empty transcript)
+//   - structuredMode: string | null (optional, enum: daily_conversation | interview_practice | meeting_practice | one_minute_speaking)
+//   - exerciseTitle: string | null (optional, length 1..200)
+//   - targetDurationSeconds: int | null (optional, 1..3600)
+//   - reachedTargetDuration: bool | null (optional)
+//
+// Collection: users/{uid}/exposure/{exposureKey}
+// Document ID: sanitized composite key (length 1..200)
+// Access: owner read/create/update/delete
+// Fields:
+//   - itemId: string (required, length 1..128)
+//   - activityType: string (required, enum: daily_vocabulary | flashcards | mcq | matching | sentence_completion | word_pronunciation | sentence_speaking | conversation)
+//   - lastExposedAt: ISO-8601 string (required)
+//   - recentExposureCount: int (required, 1..1000000)
+//   - lastSessionId: string | null (optional, length 1..128)
+//   - lastCompletedAt: ISO-8601 string | null (optional)
+//   - lastOutcome: string | null (optional, enum: served | correct | incorrect)
+//
+// Collection: users/{uid}/streak/{docId}
+// Document ID: 'current' only
+// Access: owner read/create/update/delete
+// Fields:
+//   - currentStreak: int (required, 0..10000, <= bestStreak)
+//   - bestStreak: int (required, 0..10000)
+//   - lastQualifyingDateKey: YYYY-MM-DD string | null (optional)
+//   - qualifyingDateKeys: list (required, size <= 5000)
+//
+// Collection: users/{uid}/challengeProgress/{challengeId}
+// Document ID: 'thirty_day' or 'weekly'
+// Access: owner read/create/update/delete
+// Fields for 'thirty_day':
+//   - startedDateKey: YYYY-MM-DD string | null (optional)
+//   - completedDays: list (required, size <= 30)
+// Fields for 'weekly':
+//   - weekId: string (required, week_YYYY-MM-DD)
+//   - weekStartDateKey: YYYY-MM-DD string (required)
+//   - challengeId: string (required, enum: weekly_daily_vocab_5 | weekly_practice_3 | weekly_speaking_3 | weekly_active_days_5)
+//   - countedEventIds: list (required, size <= 100)
+//   - completedAt: ISO-8601 string | null (optional)
+//
+// Collection: users/{uid}/achievements/{achievementId}
+// Document ID: achievementId (length 1..100)
+// Access: owner read/create/update/delete
+// Fields:
+//   - achievementId: string (required, immutable / matches document ID, length 1..100)
+//   - unlockedAt: ISO-8601 string (required)
+//
+// Collection: users/{uid}/placementAssessments/{docId}
+// Document ID: 'latest' or matching submissionId (length 1..128)
+// Access: owner read/create/update/delete
+// Fields:
+//   - submissionId: string (required, length 1..128; equals docId unless docId == 'latest')
+//   - completedAt: ISO-8601 string (required)
+//   - vocabularyScore: int (required, 0..1000)
+//   - vocabularyTotal: int (required, vocabularyScore <= vocabularyTotal <= 1000)
+//   - recommendedLevel: string (required, enum: beginner | intermediate | advanced)
+//   - confirmedLevel: string (required, enum: beginner | intermediate | advanced)
+//   - speakingStatus: string (required, enum: not_attempted | completed | skipped | permission_denied | unavailable)
+//   - dailyWordTarget: int (required, 1..100)
+//   - dailyCommitmentMinutes: int (required, 5..120)
+//   - preferredAccentLocale: string | null (optional, length 1..32)
+//
+// Collection: vocabulary/{wordId}
+// Access: authenticated read-only; client writes denied
+//
+// Default: deny all reads and writes for every other path.
+// ===============================================================
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ===============================================================
+    // Helper Functions
+    // ===============================================================
+
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    function hasRequiredFields(data, fields) {
+      return data.keys().hasAll(fields);
+    }
+
+    function hasOnlyAllowedFields(data, fields) {
+      return data.keys().hasOnly(fields);
+    }
+
+    function isValidString(val, minLen, maxLen) {
+      return val is string &&
+        val.size() >= minLen &&
+        val.size() <= maxLen;
+    }
+
+    function isOptionalNullableString(data, field, minLen, maxLen) {
+      return !(field in data) ||
+        data[field] == null ||
+        isValidString(data[field], minLen, maxLen);
+    }
+
+    function isOptionalNullableBool(data, field) {
+      return !(field in data) ||
+        data[field] == null ||
+        data[field] is bool;
+    }
+
+    function isOptionalNullableIntInRange(data, field, minVal, maxVal) {
+      return !(field in data) ||
+        data[field] == null ||
+        (data[field] is int &&
+          data[field] >= minVal &&
+          data[field] <= maxVal);
+    }
+
+    function isOptionalNullablePositiveNumber(data, field, maxVal) {
+      return !(field in data) ||
+        data[field] == null ||
+        (data[field] is number &&
+          data[field] > 0 &&
+          data[field] <= maxVal);
+    }
+
+    function isOptionalNullableNumberInRange(data, field, minVal, maxVal) {
+      return !(field in data) ||
+        data[field] == null ||
+        (data[field] is number &&
+          data[field] >= minVal &&
+          data[field] <= maxVal);
+    }
+
+    function isOptionalNullableEnum(data, field, allowedValues) {
+      return !(field in data) ||
+        data[field] == null ||
+        data[field] in allowedValues;
+    }
+
+    function isValidDateKey(val) {
+      return val is string &&
+        val.size() == 10 &&
+        val.matches("^\\d{4}-\\d{2}-\\d{2}$");
+    }
+
+    function isOptionalNullableDateKey(data, field) {
+      return !(field in data) ||
+        data[field] == null ||
+        isValidDateKey(data[field]);
+    }
+
+    // Validates ISO-8601 format produced by Dart's DateTime.toIso8601String()
+    // (format check only; logical calendar validation is enforced by the app).
+    function isValidIsoDateString(val) {
+      return val is string &&
+        val.size() >= 19 &&
+        val.size() <= 40 &&
+        val.matches("^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,9})?(Z|[+-]\\d{2}:\\d{2})?$");
+    }
+
+    function isOptionalNullableIsoDateString(data, field) {
+      return !(field in data) ||
+        data[field] == null ||
+        isValidIsoDateString(data[field]);
+    }
+
+    function isValidTimestampOrIsoDateString(val) {
+      return val is timestamp || isValidIsoDateString(val);
+    }
+
+    function isOptionalNullableTimestampOrIsoDate(data, field) {
+      return !(field in data) ||
+        data[field] == null ||
+        isValidTimestampOrIsoDateString(data[field]);
+    }
+
+    function isValidLearningLevel(val) {
+      return val in ['beginner', 'intermediate', 'advanced'];
+    }
+
+    function isValidListWithMax(val, maxSize) {
+      return val is list && val.size() <= maxSize;
+    }
+
+    function isValidMigrationGroupKeys() {
+      return [
+        'preferences',
+        'daily_sessions',
+        'review_records',
+        'quiz_attempts',
+        'speaking_attempts',
+        'exposure',
+        'streak',
+        'thirty_day_challenge',
+        'weekly_challenge',
+        'achievements',
+        'placement_assessment'
+      ];
+    }
+
+    // ===============================================================
+    // Domain Validators (invoked on BOTH create and update)
+    // ===============================================================
+
+    function isValidMigrationState(state, uid) {
+      let allowedKeys = [
+        'version',
+        'targetUid',
+        'status',
+        'completedGroups',
+        'uploadedCounts',
+        'lastError',
+        'updatedAt',
+        'completedAt'
+      ];
+      let requiredKeys = [
+        'version',
+        'targetUid',
+        'status',
+        'completedGroups',
+        'uploadedCounts'
+      ];
+      let groupKeys = isValidMigrationGroupKeys();
+
+      return state is map &&
+        hasOnlyAllowedFields(state, allowedKeys) &&
+        hasRequiredFields(state, requiredKeys) &&
+        state.version is int &&
+        state.version >= 1 &&
+        state.version <= 100 &&
+        state.targetUid is string &&
+        state.targetUid == uid &&
+        state.status in ['idle', 'in_progress', 'completed', 'failed'] &&
+        isValidListWithMax(state.completedGroups, 11) &&
+        state.completedGroups.hasOnly(groupKeys) &&
+        state.uploadedCounts is map &&
+        state.uploadedCounts.size() <= 11 &&
+        state.uploadedCounts.keys().hasOnly(groupKeys) &&
+        isOptionalNullableString(state, 'lastError', 0, 1000) &&
+        isOptionalNullableIsoDateString(state, 'updatedAt') &&
+        isOptionalNullableIsoDateString(state, 'completedAt');
+    }
+
+    function isValidUserDoc(data, uid) {
+      return hasOnlyAllowedFields(data, ['migrationState', 'updatedAt']) &&
+        (!('migrationState' in data) ||
+          data.migrationState == null ||
+          isValidMigrationState(data.migrationState, uid)) &&
+        isOptionalNullableTimestampOrIsoDate(data, 'updatedAt');
+    }
+
+    function isValidPreferences(data) {
+      let allowedKeys = [
+        'hasCompletedOnboarding',
+        'displayName',
+        'learningFocusKey',
+        'learningLevelKey',
+        'preferredAccentLocale',
+        'preferredTtsVoiceName',
+        'preferredTtsVoiceLocale',
+        'preferredMeaningLanguage',
+        'updatedAt'
+      ];
+      let requiredKeys = [
+        'hasCompletedOnboarding',
+        'displayName',
+        'learningFocusKey'
+      ];
+
+      return hasOnlyAllowedFields(data, allowedKeys) &&
+        hasRequiredFields(data, requiredKeys) &&
+        data.hasCompletedOnboarding is bool &&
+        isValidString(data.displayName, 0, 100) &&
+        isValidString(data.learningFocusKey, 1, 50) &&
+        isOptionalNullableEnum(
+          data,
+          'learningLevelKey',
+          ['beginner', 'intermediate', 'advanced']
+        ) &&
+        isOptionalNullableString(data, 'preferredAccentLocale', 1, 32) &&
+        isOptionalNullableString(data, 'preferredTtsVoiceName', 1, 200) &&
+        isOptionalNullableString(data, 'preferredTtsVoiceLocale', 1, 32) &&
+        isOptionalNullableString(data, 'preferredMeaningLanguage', 1, 32) &&
+        isOptionalNullableTimestampOrIsoDate(data, 'updatedAt');
+    }
+
+    function isValidDailySession(data, dateKey) {
+      let allowedKeys = ['dateKey', 'wordIds', 'completedWordIds'];
+
+      return hasOnlyAllowedFields(data, allowedKeys) &&
+        hasRequiredFields(data, allowedKeys) &&
+        data.dateKey is string &&
+        data.dateKey == dateKey &&
+        data.dateKey.matches("^\\d{4}-\\d{2}-\\d{2}(_(beginner|intermediate|advanced))?$") &&
+        isValidListWithMax(data.wordIds, 50) &&
+        isValidListWithMax(data.completedWordIds, 50);
+    }
+
+    function isValidWordProgress(data, wordId) {
+      let allowedKeys = [
+        'wordId',
+        'timesReviewed',
+        'repetitions',
+        'intervalDays',
+        'easeFactor',
+        'lapses',
+        'lastReviewedAt',
+        'nextReviewAt',
+        'lastRating'
+      ];
+      let requiredKeys = [
+        'wordId',
+        'timesReviewed',
+        'repetitions',
+        'intervalDays',
+        'easeFactor',
+        'lapses'
+      ];
+
+      return hasOnlyAllowedFields(data, allowedKeys) &&
+        hasRequiredFields(data, requiredKeys) &&
+        isValidString(data.wordId, 1, 128) &&
+        data.wordId == wordId &&
+        data.timesReviewed is int &&
+        data.timesReviewed >= 0 &&
+        data.timesReviewed <= 1000000 &&
+        data.repetitions is int &&
+        data.repetitions >= 0 &&
+        data.repetitions <= 1000000 &&
+        data.intervalDays is int &&
+        data.intervalDays >= 0 &&
+        data.intervalDays <= 36500 &&
+        data.easeFactor is number &&
+        data.easeFactor >= 1.3 &&
+        data.easeFactor <= 3.0 &&
+        data.lapses is int &&
+        data.lapses >= 0 &&
+        data.lapses <= 1000000 &&
+        isOptionalNullableIsoDateString(data, 'lastReviewedAt') &&
+        isOptionalNullableIsoDateString(data, 'nextReviewAt') &&
+        isOptionalNullableEnum(
+          data,
+          'lastRating',
+          ['again', 'hard', 'good', 'easy']
+        );
+    }
+
+    function isValidQuizAttempt(data, attemptId) {
+      let allowedKeys = [
+        'attemptId',
+        'quizId',
+        'completedAt',
+        'score',
+        'totalQuestions',
+        'answers'
+      ];
+
+      return hasOnlyAllowedFields(data, allowedKeys) &&
+        hasRequiredFields(data, allowedKeys) &&
+        isValidString(data.attemptId, 1, 128) &&
+        data.attemptId == attemptId &&
+        isValidString(data.quizId, 1, 128) &&
+        isValidIsoDateString(data.completedAt) &&
+        data.totalQuestions is int &&
+        data.totalQuestions > 0 &&
+        data.totalQuestions <= 100 &&
+        data.score is int &&
+        data.score >= 0 &&
+        data.score <= data.totalQuestions &&
+        isValidListWithMax(data.answers, 100) &&
+        data.answers.size() == data.totalQuestions;
+    }
+
+    function isValidSpeakingAttempt(data, attemptId) {
+      let allowedKeys = [
+        'attemptId',
+        'exerciseId',
+        'exerciseType',
+        'learningLevel',
+        'expectedText',
+        'recognizedText',
+        'timestamp',
+        'transcriptionMatched',
+        'completed',
+        'sessionId',
+        'wordId',
+        'retryCount',
+        'durationMs',
+        'wordsPerMinute',
+        'wordMatchPercent',
+        'structuredMode',
+        'exerciseTitle',
+        'targetDurationSeconds',
+        'reachedTargetDuration'
+      ];
+      let requiredKeys = [
+        'attemptId',
+        'exerciseId',
+        'exerciseType',
+        'learningLevel',
+        'expectedText',
+        'recognizedText',
+        'timestamp',
+        'completed',
+        'retryCount'
+      ];
+
+      return hasOnlyAllowedFields(data, allowedKeys) &&
+        hasRequiredFields(data, requiredKeys) &&
+        isValidString(data.attemptId, 1, 128) &&
+        data.attemptId == attemptId &&
+        isValidString(data.exerciseId, 1, 128) &&
+        data.exerciseType in [
+          'word_pronunciation',
+          'sentence_speaking',
+          'conversation'
+        ] &&
+        isValidLearningLevel(data.learningLevel) &&
+        isValidString(data.expectedText, 1, 2000) &&
+        isValidString(data.recognizedText, 0, 4000) &&
+        isValidIsoDateString(data.timestamp) &&
+        data.completed is bool &&
+        isOptionalNullableBool(data, 'transcriptionMatched') &&
+        // Open-ended conversations and empty transcripts must never carry a
+        // boolean match flag or wordMatchPercent.
+        (data.exerciseType != 'conversation' ||
+          ((!('transcriptionMatched' in data) || data.transcriptionMatched == null) &&
+            (!('wordMatchPercent' in data) || data.wordMatchPercent == null))) &&
+        (data.recognizedText.size() > 0 ||
+          ((!('transcriptionMatched' in data) || data.transcriptionMatched == null) &&
+            (!('wordMatchPercent' in data) || data.wordMatchPercent == null))) &&
+        isOptionalNullableString(data, 'sessionId', 1, 128) &&
+        isOptionalNullableString(data, 'wordId', 1, 128) &&
+        data.retryCount is int &&
+        data.retryCount >= 0 &&
+        data.retryCount <= 1000 &&
+        isOptionalNullablePositiveNumber(data, 'durationMs', 86400000) &&
+        isOptionalNullablePositiveNumber(data, 'wordsPerMinute', 1000) &&
+        isOptionalNullableNumberInRange(data, 'wordMatchPercent', 0, 100) &&
+        isOptionalNullableEnum(
+          data,
+          'structuredMode',
+          [
+            'daily_conversation',
+            'interview_practice',
+            'meeting_practice',
+            'one_minute_speaking'
+          ]
+        ) &&
+        isOptionalNullableString(data, 'exerciseTitle', 1, 200) &&
+        isOptionalNullableIntInRange(data, 'targetDurationSeconds', 1, 3600) &&
+        isOptionalNullableBool(data, 'reachedTargetDuration');
+    }
+
+    function isValidExposureRecord(data, exposureKey) {
+      let allowedKeys = [
+        'itemId',
+        'activityType',
+        'lastExposedAt',
+        'recentExposureCount',
+        'lastSessionId',
+        'lastCompletedAt',
+        'lastOutcome'
+      ];
+      let requiredKeys = [
+        'itemId',
+        'activityType',
+        'lastExposedAt',
+        'recentExposureCount'
+      ];
+
+      return isValidString(exposureKey, 1, 200) &&
+        hasOnlyAllowedFields(data, allowedKeys) &&
+        hasRequiredFields(data, requiredKeys) &&
+        isValidString(data.itemId, 1, 128) &&
+        data.activityType in [
+          'daily_vocabulary',
+          'flashcards',
+          'mcq',
+          'matching',
+          'sentence_completion',
+          'word_pronunciation',
+          'sentence_speaking',
+          'conversation'
+        ] &&
+        isValidIsoDateString(data.lastExposedAt) &&
+        data.recentExposureCount is int &&
+        data.recentExposureCount >= 1 &&
+        data.recentExposureCount <= 1000000 &&
+        isOptionalNullableString(data, 'lastSessionId', 1, 128) &&
+        isOptionalNullableIsoDateString(data, 'lastCompletedAt') &&
+        isOptionalNullableEnum(
+          data,
+          'lastOutcome',
+          ['served', 'correct', 'incorrect']
+        );
+    }
+
+    function isValidStreak(data) {
+      let allowedKeys = [
+        'currentStreak',
+        'bestStreak',
+        'lastQualifyingDateKey',
+        'qualifyingDateKeys'
+      ];
+      let requiredKeys = [
+        'currentStreak',
+        'bestStreak',
+        'qualifyingDateKeys'
+      ];
+
+      return hasOnlyAllowedFields(data, allowedKeys) &&
+        hasRequiredFields(data, requiredKeys) &&
+        data.currentStreak is int &&
+        data.currentStreak >= 0 &&
+        data.currentStreak <= 10000 &&
+        data.bestStreak is int &&
+        data.bestStreak >= 0 &&
+        data.bestStreak <= 10000 &&
+        data.currentStreak <= data.bestStreak &&
+        isOptionalNullableDateKey(data, 'lastQualifyingDateKey') &&
+        isValidListWithMax(data.qualifyingDateKeys, 5000);
+    }
+
+    function isValidThirtyDayChallenge(data) {
+      let allowedKeys = ['startedDateKey', 'completedDays'];
+      let requiredKeys = ['completedDays'];
+
+      return hasOnlyAllowedFields(data, allowedKeys) &&
+        hasRequiredFields(data, requiredKeys) &&
+        isOptionalNullableDateKey(data, 'startedDateKey') &&
+        isValidListWithMax(data.completedDays, 30);
+    }
+
+    function isValidWeeklyChallenge(data) {
+      let allowedKeys = [
+        'weekId',
+        'weekStartDateKey',
+        'challengeId',
+        'countedEventIds',
+        'completedAt'
+      ];
+      let requiredKeys = [
+        'weekId',
+        'weekStartDateKey',
+        'challengeId',
+        'countedEventIds'
+      ];
+
+      return hasOnlyAllowedFields(data, allowedKeys) &&
+        hasRequiredFields(data, requiredKeys) &&
+        data.weekId is string &&
+        data.weekId.matches("^week_\\d{4}-\\d{2}-\\d{2}$") &&
+        isValidDateKey(data.weekStartDateKey) &&
+        data.challengeId in [
+          'weekly_daily_vocab_5',
+          'weekly_practice_3',
+          'weekly_speaking_3',
+          'weekly_active_days_5'
+        ] &&
+        isValidListWithMax(data.countedEventIds, 100) &&
+        isOptionalNullableIsoDateString(data, 'completedAt');
+    }
+
+    function isValidAchievement(data, achievementId) {
+      let allowedKeys = ['achievementId', 'unlockedAt'];
+
+      return hasOnlyAllowedFields(data, allowedKeys) &&
+        hasRequiredFields(data, allowedKeys) &&
+        isValidString(data.achievementId, 1, 100) &&
+        data.achievementId == achievementId &&
+        isValidIsoDateString(data.unlockedAt);
+    }
+
+    function isValidPlacementAssessment(data, docId) {
+      let allowedKeys = [
+        'submissionId',
+        'completedAt',
+        'vocabularyScore',
+        'vocabularyTotal',
+        'recommendedLevel',
+        'confirmedLevel',
+        'speakingStatus',
+        'dailyWordTarget',
+        'dailyCommitmentMinutes',
+        'preferredAccentLocale'
+      ];
+      let requiredKeys = [
+        'submissionId',
+        'completedAt',
+        'vocabularyScore',
+        'vocabularyTotal',
+        'recommendedLevel',
+        'confirmedLevel',
+        'speakingStatus',
+        'dailyWordTarget',
+        'dailyCommitmentMinutes'
+      ];
+
+      return hasOnlyAllowedFields(data, allowedKeys) &&
+        hasRequiredFields(data, requiredKeys) &&
+        isValidString(data.submissionId, 1, 128) &&
+        (docId == 'latest' || docId == data.submissionId) &&
+        isValidIsoDateString(data.completedAt) &&
+        data.vocabularyScore is int &&
+        data.vocabularyScore >= 0 &&
+        data.vocabularyScore <= 1000 &&
+        data.vocabularyTotal is int &&
+        data.vocabularyTotal >= data.vocabularyScore &&
+        data.vocabularyTotal <= 1000 &&
+        isValidLearningLevel(data.recommendedLevel) &&
+        isValidLearningLevel(data.confirmedLevel) &&
+        data.speakingStatus in [
+          'not_attempted',
+          'completed',
+          'skipped',
+          'permission_denied',
+          'unavailable'
+        ] &&
+        data.dailyWordTarget is int &&
+        data.dailyWordTarget >= 1 &&
+        data.dailyWordTarget <= 100 &&
+        data.dailyCommitmentMinutes is int &&
+        data.dailyCommitmentMinutes >= 5 &&
+        data.dailyCommitmentMinutes <= 120 &&
+        isOptionalNullableString(data, 'preferredAccentLocale', 1, 32);
+    }
+
+    // ===============================================================
+    // Collection Rules
+    // ===============================================================
+
+    // Private learner root document (migration checkpoint & updatedAt)
+    match /users/{uid} {
+      allow read: if isOwner(uid);
+      allow create: if isOwner(uid) && isValidUserDoc(request.resource.data, uid);
+      allow update: if isOwner(uid) && isValidUserDoc(request.resource.data, uid);
+      allow delete: if isOwner(uid);
+
+      // Synced learner preferences (singleton doc 'current')
+      match /preferences/{docId} {
+        allow read: if isOwner(uid) && docId == 'current';
+        allow create: if isOwner(uid) &&
+          docId == 'current' &&
+          isValidPreferences(request.resource.data);
+        allow update: if isOwner(uid) &&
+          docId == 'current' &&
+          isValidPreferences(request.resource.data);
+        allow delete: if isOwner(uid) && docId == 'current';
+      }
+
+      // Daily vocabulary sessions (dateKey or dateKey_<level>)
+      match /dailySessions/{dateKey} {
+        allow read: if isOwner(uid);
+        allow create: if isOwner(uid) &&
+          isValidDailySession(request.resource.data, dateKey);
+        allow update: if isOwner(uid) &&
+          isValidDailySession(request.resource.data, dateKey) &&
+          request.resource.data.dateKey == resource.data.dateKey;
+        allow delete: if isOwner(uid);
+      }
+
+      // Spaced-repetition word progress
+      match /wordProgress/{wordId} {
+        allow read: if isOwner(uid);
+        allow create: if isOwner(uid) &&
+          isValidWordProgress(request.resource.data, wordId);
+        allow update: if isOwner(uid) &&
+          isValidWordProgress(request.resource.data, wordId) &&
+          request.resource.data.wordId == resource.data.wordId;
+        allow delete: if isOwner(uid);
+      }
+
+      // Completed quiz attempts (allow idempotent merge upload on migration)
+      match /quizAttempts/{attemptId} {
+        allow read: if isOwner(uid);
+        allow create: if isOwner(uid) &&
+          isValidQuizAttempt(request.resource.data, attemptId);
+        allow update: if isOwner(uid) &&
+          isValidQuizAttempt(request.resource.data, attemptId) &&
+          request.resource.data.attemptId == resource.data.attemptId;
+        allow delete: if isOwner(uid);
+      }
+
+      // Speaking practice attempts (metadata & transcripts only; no audio)
+      match /speakingAttempts/{attemptId} {
+        allow read: if isOwner(uid);
+        allow create: if isOwner(uid) &&
+          isValidSpeakingAttempt(request.resource.data, attemptId);
+        allow update: if isOwner(uid) &&
+          isValidSpeakingAttempt(request.resource.data, attemptId) &&
+          request.resource.data.attemptId == resource.data.attemptId;
+        allow delete: if isOwner(uid);
+      }
+
+      // Vocabulary exposure rotation metadata
+      match /exposure/{exposureKey} {
+        allow read: if isOwner(uid);
+        allow create: if isOwner(uid) &&
+          isValidExposureRecord(request.resource.data, exposureKey);
+        allow update: if isOwner(uid) &&
+          isValidExposureRecord(request.resource.data, exposureKey) &&
+          request.resource.data.itemId == resource.data.itemId &&
+          request.resource.data.activityType == resource.data.activityType;
+        allow delete: if isOwner(uid);
+      }
+
+      // Learning streak state (singleton doc 'current')
+      match /streak/{docId} {
+        allow read: if isOwner(uid) && docId == 'current';
+        allow create: if isOwner(uid) &&
+          docId == 'current' &&
+          isValidStreak(request.resource.data);
+        allow update: if isOwner(uid) &&
+          docId == 'current' &&
+          isValidStreak(request.resource.data);
+        allow delete: if isOwner(uid) && docId == 'current';
+      }
+
+      // 30-day and weekly challenge progress
+      match /challengeProgress/{challengeId} {
+        allow read: if isOwner(uid) &&
+          challengeId in ['thirty_day', 'weekly'];
+        allow create: if isOwner(uid) && (
+          (challengeId == 'thirty_day' &&
+            isValidThirtyDayChallenge(request.resource.data)) ||
+          (challengeId == 'weekly' &&
+            isValidWeeklyChallenge(request.resource.data))
+        );
+        allow update: if isOwner(uid) && (
+          (challengeId == 'thirty_day' &&
+            isValidThirtyDayChallenge(request.resource.data)) ||
+          (challengeId == 'weekly' &&
+            isValidWeeklyChallenge(request.resource.data))
+        );
+        allow delete: if isOwner(uid) &&
+          challengeId in ['thirty_day', 'weekly'];
+      }
+
+      // Unlocked achievements
+      match /achievements/{achievementId} {
+        allow read: if isOwner(uid);
+        allow create: if isOwner(uid) &&
+          isValidAchievement(request.resource.data, achievementId);
+        allow update: if isOwner(uid) &&
+          isValidAchievement(request.resource.data, achievementId) &&
+          request.resource.data.achievementId == resource.data.achievementId;
+        allow delete: if isOwner(uid);
+      }
+
+      // Placement assessment submissions ('latest' pointer or immutable submissionId)
+      match /placementAssessments/{docId} {
+        allow read: if isOwner(uid);
+        allow create: if isOwner(uid) &&
+          isValidPlacementAssessment(request.resource.data, docId);
+        allow update: if isOwner(uid) &&
+          isValidPlacementAssessment(request.resource.data, docId) &&
+          (docId == 'latest' ||
+            request.resource.data.submissionId == resource.data.submissionId);
+        allow delete: if isOwner(uid);
+      }
+    }
+
+    // Shared curated vocabulary library: authenticated read-only
+    match /vocabulary/{wordId} {
+      allow read: if isAuthenticated();
+      allow write: if false;
+    }
+
+    // Default deny for everything else
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

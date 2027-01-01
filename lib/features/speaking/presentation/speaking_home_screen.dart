@@ -11,11 +11,17 @@ import '../../../core/widgets/lexivora_card.dart';
 import '../../../core/widgets/responsive_page.dart';
 import '../../../core/widgets/section_header.dart';
 import '../../../core/widgets/state_views.dart';
+import '../../ai_backend/application/ai_backend_providers.dart';
+import '../../ai_backend/domain/ai_models.dart';
+import '../../auth/application/auth_providers.dart';
 import '../../practice/application/learning_level_controller.dart';
 import '../../vocabulary/application/vocabulary_providers.dart';
 import '../application/accent_controller.dart';
 import '../application/speaking_providers.dart';
+import '../data/conversation_prompts.dart';
+import '../data/structured_speaking_exercises.dart';
 import '../domain/speaking_models.dart';
+import '../domain/structured_speaking_mode.dart';
 
 /// Speaking Practice Home displaying summary metrics, the three practice
 /// categories, quick start action, and recent persisted speaking activity.
@@ -63,6 +69,10 @@ class SpeakingHomeScreen extends ConsumerWidget {
     final attemptsAsync = ref.watch(speakingAttemptsProvider);
     final statsAsync = ref.watch(speakingStatsProvider);
     final accentAsync = ref.watch(accentSelectionProvider);
+    final aiSettings = ref.watch(aiSettingsProvider);
+    final isSignedIn = ref.watch(
+      authControllerProvider.select((s) => s.isSignedIn),
+    );
     final textTheme = Theme.of(context).textTheme;
 
     return Scaffold(
@@ -184,7 +194,7 @@ class SpeakingHomeScreen extends ConsumerWidget {
                   _CategoryCard(
                     type: SpeakingExerciseType.wordPronunciation,
                     icon: Icons.record_voice_over_outlined,
-                    meta: 'Uses your 300-word vocabulary library',
+                    meta: 'Uses your curated vocabulary library',
                     onTap: () => context.push(
                       AppRoutes.speakingExercisesPath(
                         SpeakingExerciseType.wordPronunciation.key,
@@ -206,7 +216,8 @@ class SpeakingHomeScreen extends ConsumerWidget {
                   _CategoryCard(
                     type: SpeakingExerciseType.conversation,
                     icon: Icons.forum_outlined,
-                    meta: '10 everyday open-ended prompts',
+                    meta:
+                        '${kConversationPrompts.length} everyday open-ended prompts',
                     onTap: () => context.push(
                       AppRoutes.speakingExercisesPath(
                         SpeakingExerciseType.conversation.key,
@@ -214,6 +225,69 @@ class SpeakingHomeScreen extends ConsumerWidget {
                     ),
                   ),
                   const SizedBox(height: AppSpacing.lg),
+                  SectionHeader(
+                    title: 'AI conversation practice',
+                    subtitle: switch (aiSettings.mode) {
+                      AiConnectionMode.workerBackend =>
+                        isSignedIn
+                            ? 'Powered by Articulation AI — no API key needed'
+                            : 'Powered by Articulation AI — sign in to start',
+                      AiConnectionMode.byokGroq =>
+                        'Connected with your optional Groq API key',
+                      AiConnectionMode.disabled =>
+                        'AI backend unavailable · Offline roleplays below',
+                    },
+                    trailing: TextButton(
+                      onPressed: () => context.push(AppRoutes.aiSettings),
+                      child: Text(
+                        aiSettings.isAvailable ? 'Status' : 'Options',
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: AppSpacing.sm),
+                  for (final scenario in AiRoleplayScenario.values) ...[
+                    _AiRoleplayCard(
+                      scenario: scenario,
+                      mode: aiSettings.mode,
+                      isSignedIn: isSignedIn,
+                      icon: switch (scenario) {
+                        AiRoleplayScenario.everyday =>
+                          Icons.chat_bubble_outline_rounded,
+                        AiRoleplayScenario.interview => Icons.badge_outlined,
+                        AiRoleplayScenario.meeting => Icons.groups_outlined,
+                      },
+                      onTap: () =>
+                          context.push(AppRoutes.aiRoleplayPath(scenario.key)),
+                    ),
+                    const SizedBox(height: AppSpacing.sm),
+                  ],
+                  const SizedBox(height: AppSpacing.lg),
+                  const SectionHeader(
+                    title: 'Structured speaking modes',
+                    subtitle: 'Curated self-practice prompts (not AI roleplay)',
+                  ),
+                  const SizedBox(height: AppSpacing.sm),
+                  for (final mode in StructuredSpeakingMode.values) ...[
+                    _StructuredModeCard(
+                      mode: mode,
+                      exerciseCount: structuredExercisesForMode(mode).length,
+                      icon: switch (mode) {
+                        StructuredSpeakingMode.dailyConversation =>
+                          Icons.chat_bubble_outline_rounded,
+                        StructuredSpeakingMode.interviewPractice =>
+                          Icons.badge_outlined,
+                        StructuredSpeakingMode.meetingPractice =>
+                          Icons.groups_outlined,
+                        StructuredSpeakingMode.oneMinuteSpeaking =>
+                          Icons.timer_outlined,
+                      },
+                      onTap: () => context.push(
+                        AppRoutes.speakingExercisesPath(mode.key),
+                      ),
+                    ),
+                    const SizedBox(height: AppSpacing.sm),
+                  ],
+                  const SizedBox(height: AppSpacing.sm),
                   SectionHeader(
                     title: 'Recent activity',
                     subtitle: recent.isEmpty
@@ -305,6 +379,12 @@ class _SpeakingOverviewCard extends StatelessWidget {
                 value: '${stats.wordsPracticedCount}',
                 textTheme: textTheme,
               ),
+              if (stats.totalDurationMs > 0)
+                _Metric(
+                  label: 'Speaking time',
+                  value: stats.formattedTotalDuration,
+                  textTheme: textTheme,
+                ),
             ],
           ),
           const SizedBox(height: AppSpacing.md),
@@ -422,6 +502,166 @@ class _CategoryCard extends StatelessWidget {
   }
 }
 
+class _AiRoleplayCard extends StatelessWidget {
+  const _AiRoleplayCard({
+    required this.scenario,
+    required this.mode,
+    required this.isSignedIn,
+    required this.icon,
+    required this.onTap,
+  });
+
+  final AiRoleplayScenario scenario;
+  final AiConnectionMode mode;
+  final bool isSignedIn;
+  final IconData icon;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final textTheme = Theme.of(context).textTheme;
+    final subtitle = switch (scenario) {
+      AiRoleplayScenario.everyday =>
+        'Context-aware everyday conversation with follow-up questions',
+      AiRoleplayScenario.interview =>
+        'Interactive job interview with realistic follow-ups and tips',
+      AiRoleplayScenario.meeting =>
+        'Simulated workplace meeting with coaching feedback',
+    };
+    final isReady =
+        mode == AiConnectionMode.byokGroq ||
+        (mode == AiConnectionMode.workerBackend && isSignedIn);
+    final statusText = switch (mode) {
+      AiConnectionMode.workerBackend =>
+        isSignedIn
+            ? 'AI conversation practice is available · Voice or text'
+            : 'Sign in required · No API key needed',
+      AiConnectionMode.byokGroq => 'Optional Groq key active · Voice or text',
+      AiConnectionMode.disabled =>
+        'AI unavailable · Offline scripted fallback ready',
+    };
+
+    return LexivoraCard(
+      onTap: onTap,
+      padding: const EdgeInsets.all(AppSpacing.md),
+      semanticLabel: 'AI ${scenario.label}. $subtitle $statusText',
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Container(
+            width: 44,
+            height: 44,
+            decoration: BoxDecoration(
+              color: isReady ? AppColors.primaryTint : AppColors.surfaceMuted,
+              borderRadius: AppRadii.controlBorder,
+            ),
+            child: Icon(
+              icon,
+              color: isReady ? AppColors.primary : AppColors.textMuted,
+              size: 22,
+            ),
+          ),
+          const SizedBox(width: AppSpacing.md),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('AI · ${scenario.label}', style: textTheme.titleSmall),
+                const SizedBox(height: AppSpacing.xxs),
+                Text(subtitle, style: textTheme.bodySmall),
+                const SizedBox(height: AppSpacing.xs),
+                Text(
+                  statusText,
+                  style: textTheme.labelSmall?.copyWith(
+                    color: isReady ? AppColors.primary : AppColors.textMuted,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: AppSpacing.xs),
+          const Icon(Icons.chevron_right_rounded, color: AppColors.textMuted),
+        ],
+      ),
+    );
+  }
+}
+
+class _StructuredModeCard extends StatelessWidget {
+  const _StructuredModeCard({
+    required this.mode,
+    required this.exerciseCount,
+    required this.icon,
+    required this.onTap,
+  });
+
+  final StructuredSpeakingMode mode;
+  final int exerciseCount;
+  final IconData icon;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final textTheme = Theme.of(context).textTheme;
+    final countLabel = mode == StructuredSpeakingMode.oneMinuteSpeaking
+        ? '$exerciseCount topics'
+        : '$exerciseCount exercises';
+
+    return LexivoraCard(
+      onTap: onTap,
+      padding: const EdgeInsets.all(AppSpacing.md),
+      semanticLabel:
+          '${mode.label}. ${mode.description} $countLabel. ${mode.audience}.',
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Container(
+            width: 44,
+            height: 44,
+            decoration: BoxDecoration(
+              color: AppColors.primaryTint,
+              borderRadius: AppRadii.controlBorder,
+            ),
+            child: Icon(icon, color: AppColors.primary, size: 22),
+          ),
+          const SizedBox(width: AppSpacing.md),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(mode.label, style: textTheme.titleSmall),
+                const SizedBox(height: AppSpacing.xxs),
+                Text(mode.description, style: textTheme.bodySmall),
+                const SizedBox(height: AppSpacing.xs),
+                Wrap(
+                  spacing: AppSpacing.sm,
+                  runSpacing: AppSpacing.xxs,
+                  children: [
+                    Text(
+                      countLabel,
+                      style: textTheme.labelSmall?.copyWith(
+                        color: AppColors.primary,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    Text(
+                      '${mode.audience} · ${mode.estimatedDurationLabel}',
+                      style: textTheme.labelSmall,
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: AppSpacing.xs),
+          const Icon(Icons.chevron_right_rounded, color: AppColors.textMuted),
+        ],
+      ),
+    );
+  }
+}
+
 class _RecentAttemptTile extends StatelessWidget {
   const _RecentAttemptTile({required this.attempt, required this.onTap});
 
@@ -432,6 +672,12 @@ class _RecentAttemptTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final textTheme = Theme.of(context).textTheme;
     final dateText = DateFormat('d MMM · HH:mm').format(attempt.timestamp);
+    final isEmptySpeech = attempt.recognizedText.trim().isEmpty;
+    final statusColor = isEmptySpeech
+        ? AppColors.error
+        : attempt.transcriptionMatched == false
+        ? AppColors.textSecondary
+        : AppColors.primary;
 
     return LexivoraCard(
       onTap: onTap,
@@ -443,23 +689,21 @@ class _RecentAttemptTile extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  attempt.expectedText,
+                  attempt.exerciseTitle ?? attempt.expectedText,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: textTheme.titleSmall,
                 ),
                 const SizedBox(height: AppSpacing.xxs),
                 Text(
-                  '${attempt.exerciseType.label} · $dateText',
+                  '${attempt.structuredMode?.label ?? attempt.exerciseType.label} · $dateText',
                   style: textTheme.bodySmall,
                 ),
                 const SizedBox(height: AppSpacing.xs),
                 Text(
                   attempt.statusLabel,
                   style: textTheme.labelSmall?.copyWith(
-                    color: attempt.recognizedText.trim().isEmpty
-                        ? AppColors.error
-                        : AppColors.primary,
+                    color: statusColor,
                     fontWeight: FontWeight.w600,
                   ),
                 ),

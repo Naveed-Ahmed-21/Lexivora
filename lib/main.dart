@@ -4,7 +4,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'app/app.dart';
-import 'core/services/preferences_service.dart';
+import 'core/identity/app_identity.dart';
+import 'core/identity/identity_providers.dart';
+import 'core/services/firebase_initializer.dart';
 import 'shared/providers/app_providers.dart';
 
 Future<void> main() async {
@@ -18,12 +20,18 @@ Future<void> main() async {
   );
 
   final sharedPreferences = await SharedPreferences.getInstance();
-  final preferencesService = SharedPreferencesService(sharedPreferences);
+  final identityStore = AppIdentityStore(sharedPreferences);
+  await LegacyDataMigrationService.migrateIfNeeded(
+    prefs: sharedPreferences,
+    identityStore: identityStore,
+  );
+  final firebaseStatus = await FirebaseInitializer.initialize();
 
   runApp(
     ProviderScope(
       overrides: [
-        preferencesServiceProvider.overrideWithValue(preferencesService),
+        rawSharedPreferencesProvider.overrideWithValue(sharedPreferences),
+        firebaseStatusProvider.overrideWithValue(firebaseStatus),
       ],
       child: const LexivoraApp(),
     ),

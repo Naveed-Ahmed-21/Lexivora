@@ -9,7 +9,12 @@ import '../../vocabulary/domain/vocabulary_word.dart';
 import '../domain/learning_level.dart';
 import '../domain/matching_generator.dart';
 import '../domain/quiz_models.dart';
+import '../domain/achievements_and_weekly.dart';
+import '../domain/vocabulary_exposure.dart';
+import 'achievement_providers.dart';
 import 'quiz_providers.dart';
+import 'streak_challenge_providers.dart';
+import 'vocabulary_exposure_providers.dart';
 
 final matchingGeneratorProvider = Provider<MatchingGenerator>(
   (ref) => const MatchingGenerator(),
@@ -28,6 +33,7 @@ class MatchingSessionState {
     this.incorrectAttempts = 0,
     this.lastFeedbackCorrect,
     this.lastFeedbackMessage,
+    this.lastMatchedWordId,
     this.isSubmitting = false,
     this.isComplete = false,
     this.savedAttempt,
@@ -48,6 +54,7 @@ class MatchingSessionState {
   final int incorrectAttempts;
   final bool? lastFeedbackCorrect;
   final String? lastFeedbackMessage;
+  final String? lastMatchedWordId;
   final bool isSubmitting;
   final bool isComplete;
   final QuizAttempt? savedAttempt;
@@ -80,6 +87,7 @@ class MatchingSessionState {
     int? incorrectAttempts,
     bool? lastFeedbackCorrect,
     String? lastFeedbackMessage,
+    String? lastMatchedWordId,
     bool clearFeedback = false,
     bool? isSubmitting,
     bool? isComplete,
@@ -106,6 +114,9 @@ class MatchingSessionState {
       lastFeedbackMessage: clearFeedback
           ? null
           : (lastFeedbackMessage ?? this.lastFeedbackMessage),
+      lastMatchedWordId: clearFeedback
+          ? null
+          : (lastMatchedWordId ?? this.lastMatchedWordId),
       isSubmitting: isSubmitting ?? this.isSubmitting,
       isComplete: isComplete ?? this.isComplete,
       savedAttempt: savedAttempt ?? this.savedAttempt,
@@ -118,6 +129,7 @@ class MatchingSessionState {
 /// persistence for word-to-meaning matching.
 class MatchingSessionController extends Notifier<MatchingSessionState> {
   static final Random _secureRandom = Random.secure();
+  int _sessionSeedCounter = 0;
 
   @override
   MatchingSessionState build() => MatchingSessionState();
@@ -140,17 +152,33 @@ class MatchingSessionController extends Notifier<MatchingSessionState> {
     final now = ref.read(clockProvider)();
     final dateKey = DateKey.fromLocalDate(now);
     final quizId = 'match_${dateKey}_${preferredLevel.name}';
+    final attemptId = _generateAttemptId(quizId, now);
+    final seedKey =
+        '${quizId}_${++_sessionSeedCounter}_${_secureRandom.nextInt(1 << 20)}';
+    final exposureNotifier = ref.read(vocabularyExposureProvider.notifier);
+    final exposureRecords = ref.read(vocabularyExposureProvider);
+    final dueWordIds = exposureNotifier.readDueOrOverdueWordIds();
     final round = ref
         .read(matchingGeneratorProvider)
         .generateRound(
           words: words,
-          seedKey: quizId,
+          seedKey: seedKey,
           preferredLevel: preferredLevel,
           pairCount: pairCount,
+          exposureRecords: exposureRecords,
+          now: now,
+          dueWordIds: dueWordIds,
         );
 
+    exposureNotifier.recordSessionStarted(
+      itemIds: round.items.map((item) => item.wordId),
+      activityType: ExposureActivityType.matching,
+      now: now,
+      sessionId: attemptId,
+    );
+
     state = MatchingSessionState(
-      attemptId: _generateAttemptId(quizId, now),
+      attemptId: attemptId,
       quizId: quizId,
       round: round,
     );
@@ -232,6 +260,7 @@ class MatchingSessionController extends Notifier<MatchingSessionState> {
         firstAttemptAnswers: updatedAnswers,
         lastFeedbackCorrect: true,
         lastFeedbackMessage: 'Matched “${wordItem.word}”.',
+        lastMatchedWordId: wordId,
       );
       if (done) {
         await _finishAndPersist();
@@ -276,6 +305,46 @@ class MatchingSessionController extends Notifier<MatchingSessionState> {
 
     try {
       await ref.read(quizAttemptsProvider.notifier).saveAttempt(attempt);
+      if (attempt.totalQuestions > 0) {
+        ref.read(learningStreakProvider.notifier).notifyQualifyingActivity(now);
+        final dayKey = DateKey.fromLocalDate(now);
+        ref
+            .read(weeklyChallengeProvider.notifier)
+            .notifyEvent(
+              eventType: WeeklyChallengeEventType.practiceSession,
+              eventId: 'practice_${attempt.attemptId}',
+              activityDate: now,
+            );
+        ref
+            .read(weeklyChallengeProvider.notifier)
+            .notifyEvent(
+              eventType: WeeklyChallengeEventType.activeDay,
+              eventId: 'active_day_$dayKey',
+              activityDate: now,
+            );
+        ref.read(unlockedAchievementsProvider.notifier).notifyEvaluate();
+      }
+      final correctIds = state.orderedAnswers
+          .where((a) => a.isCorrect)
+          .map((a) => a.wordId);
+      final incorrectIds = state.orderedAnswers
+          .where((a) => !a.isCorrect)
+          .map((a) => a.wordId);
+      final exposureNotifier = ref.read(vocabularyExposureProvider.notifier);
+      exposureNotifier.recordSessionCompleted(
+        itemIds: correctIds,
+        activityType: ExposureActivityType.matching,
+        now: now,
+        sessionId: state.attemptId,
+        outcome: ExposureOutcome.correct,
+      );
+      exposureNotifier.recordSessionCompleted(
+        itemIds: incorrectIds,
+        activityType: ExposureActivityType.matching,
+        now: now,
+        sessionId: state.attemptId,
+        outcome: ExposureOutcome.incorrect,
+      );
       state = state.copyWith(
         isSubmitting: false,
         isComplete: true,

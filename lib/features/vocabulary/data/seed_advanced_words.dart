@@ -27,7 +27,7 @@ const List<VocabularyWord> kAdditionalAdvancedWords = [
       'That missed deadline was an aberration in an otherwise steady year.',
     ],
     synonyms: ['anomaly', 'exception', 'deviation'],
-    antonyms: [],
+    antonyms: ['norm'],
     difficulty: WordDifficulty.advanced,
   ),
   VocabularyWord(
@@ -126,7 +126,7 @@ const List<VocabularyWord> kAdditionalAdvancedWords = [
     phonetic: 'uh-NOM-uh-lee',
     examples: ['Analysts investigated the sudden anomaly in Friday traffic.'],
     synonyms: ['irregularity', 'outlier', 'exception'],
-    antonyms: [],
+    antonyms: ['norm'],
     difficulty: WordDifficulty.advanced,
   ),
   VocabularyWord(
@@ -1000,7 +1000,7 @@ const List<VocabularyWord> kAdditionalAdvancedWords = [
     phonetic: 'REK-un-syle',
     examples: ['It took careful review to reconcile the two budget sheets.'],
     synonyms: ['harmonize', 'resolve', 'align'],
-    antonyms: [],
+    antonyms: ['estrange', 'alienate'],
     difficulty: WordDifficulty.advanced,
   ),
   VocabularyWord(

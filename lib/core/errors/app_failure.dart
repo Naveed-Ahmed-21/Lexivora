@@ -23,6 +23,33 @@ final class NotFoundFailure extends AppFailure {
   const NotFoundFailure(super.message);
 }
 
+/// Failure raised during optional Firebase authentication operations.
+final class AuthFailure extends AppFailure {
+  const AuthFailure(super.message, {this.code});
+
+  /// Optional provider error code (e.g. `invalid-credential`).
+  final String? code;
+}
+
+/// Failure raised when a network or cloud sync request fails.
+final class NetworkFailure extends AppFailure {
+  const NetworkFailure(super.message);
+}
+
+/// Failure raised when AI backend endpoints are disabled or unconfigured.
+final class AiUnavailableFailure extends AppFailure {
+  const AiUnavailableFailure(super.message, {this.code = 'ai_disabled'});
+
+  final String code;
+}
+
+/// Failure raised when an external AI provider enforces a rate limit (HTTP 429).
+final class RateLimitFailure extends AppFailure {
+  const RateLimitFailure(super.message, {this.retryAfterSeconds});
+
+  final int? retryAfterSeconds;
+}
+
 /// Specific reason a speech-recognition operation could not complete.
 enum SpeechRecognitionErrorKind {
   permissionDenied,

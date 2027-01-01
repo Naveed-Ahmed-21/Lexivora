@@ -4,6 +4,12 @@ plugins {
     id("dev.flutter.flutter-gradle-plugin")
 }
 
+// Only apply Google Services when real Firebase config is present locally so
+// builds without gitignored google-services.json keep working in guest mode.
+if (file("google-services.json").exists()) {
+    apply(plugin = "com.google.gms.google-services")
+}
+
 android {
     namespace = "com.naveed.lexivora"
     compileSdk = flutter.compileSdkVersion

@@ -9,9 +9,13 @@ import '../../../core/widgets/lexivora_button.dart';
 import '../../../core/widgets/lexivora_card.dart';
 import '../../../core/widgets/responsive_page.dart';
 import '../../../core/widgets/state_views.dart';
+import '../application/meaning_language_controller.dart';
 import '../application/vocabulary_providers.dart';
+import '../domain/localized_meaning.dart';
 import '../domain/vocabulary_word.dart';
 import 'widgets/audio_playback_button.dart';
+import 'widgets/localized_meaning_block.dart';
+import 'widgets/pronunciation_display.dart';
 
 /// Detailed word view displaying all available dictionary fields honestly.
 class WordDetailScreen extends ConsumerWidget {
@@ -31,6 +35,7 @@ class WordDetailScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final wordAsync = ref.watch(wordDetailProvider(wordId));
     final dailySession = ref.watch(dailySessionProvider).asData?.value;
+    final meaningLanguage = ref.watch(meaningLanguageProvider);
 
     final isInDailySession =
         dailySession?.words.any((w) => w.id == wordId) ?? false;
@@ -74,7 +79,10 @@ class WordDetailScreen extends ConsumerWidget {
                       AppSpacing.pageHorizontal,
                       AppSpacing.xl,
                     ),
-                    child: _WordDetailBody(word: word),
+                    child: _WordDetailBody(
+                      word: word,
+                      meaningLanguage: meaningLanguage,
+                    ),
                   ),
                 ),
                 if (isInDailySession) ...[
@@ -113,9 +121,10 @@ class WordDetailScreen extends ConsumerWidget {
 }
 
 class _WordDetailBody extends StatelessWidget {
-  const _WordDetailBody({required this.word});
+  const _WordDetailBody({required this.word, required this.meaningLanguage});
 
   final VocabularyWord word;
+  final MeaningLanguage meaningLanguage;
 
   @override
   Widget build(BuildContext context) {
@@ -151,16 +160,12 @@ class _WordDetailBody extends StatelessWidget {
         ),
         const SizedBox(height: AppSpacing.sm),
         Text(word.word, style: textTheme.displayLarge),
-        if (word.phonetic != null) ...[
-          const SizedBox(height: AppSpacing.xs),
-          Text(
-            word.phonetic!,
-            style: textTheme.titleMedium?.copyWith(
-              fontWeight: FontWeight.w400,
-              color: AppColors.textMuted,
-            ),
-          ),
-        ],
+        const SizedBox(height: AppSpacing.xs),
+        PronunciationDisplay.fromPronunciation(
+          pronunciation: word.pronunciation,
+          fallbackPhonetic: word.phonetic,
+          showMissingFallback: true,
+        ),
         const SizedBox(height: AppSpacing.md),
         AudioPlaybackCard(word: word),
         const SizedBox(height: AppSpacing.lg),
@@ -171,6 +176,7 @@ class _WordDetailBody extends StatelessWidget {
               Text('Definition', style: textTheme.titleSmall),
               const SizedBox(height: AppSpacing.sm),
               Text(word.definition, style: textTheme.bodyLarge),
+              LocalizedMeaningBlock(word: word, language: meaningLanguage),
             ],
           ),
         ),
@@ -200,33 +206,36 @@ class _WordDetailBody extends StatelessWidget {
             ),
           ),
         ],
-        const SizedBox(height: AppSpacing.lg),
-        _RelatedWordsSection(
-          title: 'Synonyms',
-          items: word.synonyms,
-          emptyMessage: 'No synonyms listed for this starter entry.',
-        ),
-        const SizedBox(height: AppSpacing.lg),
-        _RelatedWordsSection(
-          title: 'Antonyms',
-          items: word.antonyms,
-          emptyMessage: 'No direct antonyms listed for this entry.',
-        ),
+        if (word.synonyms.any((item) => item.trim().isNotEmpty)) ...[
+          const SizedBox(height: AppSpacing.lg),
+          _RelatedWordsSection(
+            title: 'Synonyms',
+            items: word.synonyms
+                .map((item) => item.trim())
+                .where((item) => item.isNotEmpty)
+                .toList(),
+          ),
+        ],
+        if (word.antonyms.any((item) => item.trim().isNotEmpty)) ...[
+          const SizedBox(height: AppSpacing.lg),
+          _RelatedWordsSection(
+            title: 'Antonyms',
+            items: word.antonyms
+                .map((item) => item.trim())
+                .where((item) => item.isNotEmpty)
+                .toList(),
+          ),
+        ],
       ],
     );
   }
 }
 
 class _RelatedWordsSection extends StatelessWidget {
-  const _RelatedWordsSection({
-    required this.title,
-    required this.items,
-    required this.emptyMessage,
-  });
+  const _RelatedWordsSection({required this.title, required this.items});
 
   final String title;
   final List<String> items;
-  final String emptyMessage;
 
   @override
   Widget build(BuildContext context) {
@@ -237,34 +246,31 @@ class _RelatedWordsSection extends StatelessWidget {
       children: [
         Text(title, style: textTheme.titleMedium),
         const SizedBox(height: AppSpacing.sm),
-        if (items.isEmpty)
-          Text(emptyMessage, style: textTheme.bodyMedium)
-        else
-          Wrap(
-            spacing: AppSpacing.sm,
-            runSpacing: AppSpacing.sm,
-            children: items
-                .map(
-                  (item) => Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: AppSpacing.md,
-                      vertical: AppSpacing.sm,
-                    ),
-                    decoration: BoxDecoration(
-                      color: AppColors.surface,
-                      borderRadius: AppRadii.pillBorder,
-                      border: Border.all(color: AppColors.border),
-                    ),
-                    child: Text(
-                      item,
-                      style: textTheme.bodyMedium?.copyWith(
-                        color: AppColors.textPrimary,
-                      ),
+        Wrap(
+          spacing: AppSpacing.sm,
+          runSpacing: AppSpacing.sm,
+          children: items
+              .map(
+                (item) => Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: AppSpacing.md,
+                    vertical: AppSpacing.sm,
+                  ),
+                  decoration: BoxDecoration(
+                    color: AppColors.surface,
+                    borderRadius: AppRadii.pillBorder,
+                    border: Border.all(color: AppColors.border),
+                  ),
+                  child: Text(
+                    item,
+                    style: textTheme.bodyMedium?.copyWith(
+                      color: AppColors.textPrimary,
                     ),
                   ),
-                )
-                .toList(),
-          ),
+                ),
+              )
+              .toList(),
+        ),
       ],
     );
   }
