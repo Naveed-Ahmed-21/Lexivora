@@ -16,6 +16,7 @@ import '../../ai_backend/application/ai_backend_providers.dart';
 import '../../ai_backend/domain/ai_models.dart';
 import '../../settings/domain/app_info.dart';
 import '../../sync/application/account_hydration_controller.dart';
+import '../../sync/application/auto_sync_controller.dart';
 import '../../sync/application/sync_providers.dart';
 import '../../sync/domain/sync_models.dart';
 import '../application/auth_providers.dart';
@@ -184,6 +185,10 @@ class _AccountScreenState extends ConsumerState<AccountScreen> {
         : await notifier.signInWithEmail(email: email, password: password);
     if (!mounted) return;
     if (success) {
+      // Clear the active-guest flag without touching unclaimed guest progress so
+      // signing out or transient auth events never flash back into guest scope.
+      await ref.read(guestSessionProvider.notifier).deactivateGuestMode();
+      if (!mounted) return;
       setState(() {
         _isRegisterMode = false;
         _resetFormFields();
@@ -213,10 +218,10 @@ class _AccountScreenState extends ConsumerState<AccountScreen> {
   }
 
   Future<void> _handleSignOut() async {
+    await ref.read(guestSessionProvider.notifier).deactivateGuestMode();
+    ref.read(autoSyncProvider.notifier).resetForSignOut();
+    ref.read(migrationControllerProvider.notifier).resetForSignOut();
     final signedOut = await ref.read(authControllerProvider.notifier).signOut();
-    if (signedOut) {
-      await ref.read(guestSessionProvider.notifier).deactivateGuestMode();
-    }
     if (!mounted || !signedOut) return;
     setState(() {
       _isRegisterMode = false;
@@ -337,527 +342,549 @@ class _AccountScreenState extends ConsumerState<AccountScreen> {
         authState.isSignedIn &&
         ref.read(accountHydrationProvider.notifier).hasEligibleGuestToMigrate();
     final textTheme = Theme.of(context).textTheme;
+    final router = GoRouter.maybeOf(context);
+    final stackHasAuthEntry =
+        router != null &&
+        router.routerDelegate.currentConfiguration.matches.any(
+          (m) => m.matchedLocation == AppRoutes.authEntry,
+        );
+    final interceptBackToToday =
+        authState.isSignedIn &&
+        router != null &&
+        (stackHasAuthEntry || !router.canPop());
 
-    return Scaffold(
-      backgroundColor: AppColors.background,
-      appBar: AppBar(title: const Text('Account & cloud sync')),
-      body: ResponsivePage(
-        padding: EdgeInsets.zero,
-        child: ListView(
-          padding: const EdgeInsets.fromLTRB(
-            AppSpacing.pageHorizontal,
-            AppSpacing.md,
-            AppSpacing.pageHorizontal,
-            AppSpacing.xl,
-          ),
-          children: [
-            LexivoraCard(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    authState.isSignedIn
-                        ? 'Signed in'
-                        : 'Guest mode (offline-first)',
-                    style: textTheme.titleMedium,
-                  ),
-                  const SizedBox(height: AppSpacing.xs),
-                  Text(
-                    authState.isSignedIn
-                        ? authState.user!.email
-                        : 'All vocabulary, flashcards, quizzes, speaking history, '
-                              'streaks, and achievements are stored safely on '
-                              'this device. Signing in is optional.',
-                    style: textTheme.bodyMedium,
-                  ),
-                  if (authState.isSignedIn &&
-                      (authState.user!.displayName?.trim().isNotEmpty ??
-                          false)) ...[
+    return PopScope(
+      canPop: !interceptBackToToday,
+      onPopInvokedWithResult: (didPop, _) {
+        if (didPop || !interceptBackToToday || !mounted) return;
+        router.go(AppRoutes.today);
+      },
+      child: Scaffold(
+        backgroundColor: AppColors.background,
+        appBar: AppBar(title: const Text('Account & cloud sync')),
+        body: ResponsivePage(
+          padding: EdgeInsets.zero,
+          child: ListView(
+            padding: const EdgeInsets.fromLTRB(
+              AppSpacing.pageHorizontal,
+              AppSpacing.md,
+              AppSpacing.pageHorizontal,
+              AppSpacing.xl,
+            ),
+            children: [
+              LexivoraCard(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      authState.isSignedIn
+                          ? 'Signed in'
+                          : 'Guest mode (offline-first)',
+                      style: textTheme.titleMedium,
+                    ),
                     const SizedBox(height: AppSpacing.xs),
                     Text(
-                      authState.user!.displayName!.trim(),
-                      style: textTheme.bodySmall?.copyWith(
-                        color: AppColors.textMuted,
-                      ),
+                      authState.isSignedIn
+                          ? authState.user!.email
+                          : 'All vocabulary, flashcards, quizzes, speaking history, '
+                                'streaks, and achievements are stored safely on '
+                                'this device. Signing in is optional.',
+                      style: textTheme.bodyMedium,
                     ),
-                  ],
-                  if (authState.infoMessage != null) ...[
-                    const SizedBox(height: AppSpacing.sm),
-                    Text(
-                      authState.infoMessage!,
-                      style: textTheme.bodySmall?.copyWith(
-                        color: AppColors.primary,
-                      ),
-                    ),
-                  ],
-                  if (authState.errorMessage != null) ...[
-                    const SizedBox(height: AppSpacing.sm),
-                    Text(
-                      authState.errorMessage!,
-                      style: textTheme.bodySmall?.copyWith(
-                        color: AppColors.error,
-                      ),
-                    ),
-                  ],
-                ],
-              ),
-            ),
-            const SizedBox(height: AppSpacing.lg),
-            if (authState.status == AuthStatus.unconfigured) ...[
-              const SectionHeader(title: 'Cloud account setup'),
-              const SizedBox(height: AppSpacing.sm),
-              LexivoraCard(
-                child: Text(
-                  'Cloud configuration files (google-services.json / '
-                  'GoogleService-Info.plist) have not been added to this build '
-                  'yet. Guest learning continues working normally offline.',
-                  style: textTheme.bodyMedium,
-                ),
-              ),
-            ] else if (authState.isSignedIn) ...[
-              if (hydration.status == HydrationStatus.dataLoading) ...[
-                LexivoraCard(
-                  child: Row(
-                    children: [
-                      const SizedBox(
-                        width: 20,
-                        height: 20,
-                        child: CircularProgressIndicator(strokeWidth: 2),
-                      ),
-                      const SizedBox(width: AppSpacing.md),
-                      Expanded(
-                        child: Text(
-                          'Restoring your cloud progress...',
-                          style: textTheme.bodyMedium,
+                    if (authState.isSignedIn &&
+                        (authState.user!.displayName?.trim().isNotEmpty ??
+                            false)) ...[
+                      const SizedBox(height: AppSpacing.xs),
+                      Text(
+                        authState.user!.displayName!.trim(),
+                        style: textTheme.bodySmall?.copyWith(
+                          color: AppColors.textMuted,
                         ),
                       ),
                     ],
-                  ),
-                ),
-                const SizedBox(height: AppSpacing.md),
-              ] else if (hydration.status == HydrationStatus.failed) ...[
-                LexivoraCard(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
+                    if (authState.infoMessage != null) ...[
+                      const SizedBox(height: AppSpacing.sm),
                       Text(
-                        hydration.errorMessage ??
-                            'Could not restore your cloud progress right now.',
-                        style: textTheme.bodyMedium?.copyWith(
+                        authState.infoMessage!,
+                        style: textTheme.bodySmall?.copyWith(
+                          color: AppColors.primary,
+                        ),
+                      ),
+                    ],
+                    if (authState.errorMessage != null) ...[
+                      const SizedBox(height: AppSpacing.sm),
+                      Text(
+                        authState.errorMessage!,
+                        style: textTheme.bodySmall?.copyWith(
                           color: AppColors.error,
                         ),
                       ),
-                      const SizedBox(height: AppSpacing.sm),
-                      LexivoraSecondaryButton(
-                        label: 'Retry cloud restoration',
-                        icon: Icons.refresh_rounded,
-                        onPressed: () => ref
-                            .read(accountHydrationProvider.notifier)
-                            .retryHydration(),
-                      ),
                     ],
-                  ),
+                  ],
                 ),
-                const SizedBox(height: AppSpacing.md),
-              ],
-              if (hasEligibleGuest) ...[
-                const SectionHeader(title: 'Unclaimed guest progress found'),
+              ),
+              const SizedBox(height: AppSpacing.lg),
+              if (authState.status == AuthStatus.unconfigured) ...[
+                const SectionHeader(title: 'Cloud account setup'),
                 const SizedBox(height: AppSpacing.sm),
                 LexivoraCard(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      Text(
-                        'This device has an unclaimed guest learning session. '
-                        'You can merge it into ${authState.user!.email} once. '
-                        'It will never be merged automatically.',
-                        style: textTheme.bodyMedium,
-                      ),
-                      if (_guestMigrationMessage != null) ...[
-                        const SizedBox(height: AppSpacing.sm),
-                        Text(
-                          _guestMigrationMessage!,
-                          style: textTheme.bodySmall?.copyWith(
-                            color: _guestMigrationIsError
-                                ? AppColors.error
-                                : AppColors.primary,
+                  child: Text(
+                    'Cloud configuration files (google-services.json / '
+                    'GoogleService-Info.plist) have not been added to this build '
+                    'yet. Guest learning continues working normally offline.',
+                    style: textTheme.bodyMedium,
+                  ),
+                ),
+              ] else if (authState.isSignedIn) ...[
+                if (hydration.status == HydrationStatus.dataLoading) ...[
+                  LexivoraCard(
+                    child: Row(
+                      children: [
+                        const SizedBox(
+                          width: 20,
+                          height: 20,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        ),
+                        const SizedBox(width: AppSpacing.md),
+                        Expanded(
+                          child: Text(
+                            'Restoring your cloud progress...',
+                            style: textTheme.bodyMedium,
                           ),
                         ),
                       ],
-                      const SizedBox(height: AppSpacing.md),
-                      LexivoraPrimaryButton(
-                        label: 'Merge guest progress into account',
-                        icon: Icons.merge_type_rounded,
-                        isLoading: _isMigratingGuest,
-                        onPressed: _isMigratingGuest
-                            ? null
-                            : _confirmAndMigrateGuest,
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(height: AppSpacing.lg),
-              ] else if (_guestMigrationMessage != null) ...[
-                LexivoraCard(
-                  child: Text(
-                    _guestMigrationMessage!,
-                    style: textTheme.bodySmall?.copyWith(
-                      color: _guestMigrationIsError
-                          ? AppColors.error
-                          : AppColors.primary,
                     ),
                   ),
+                  const SizedBox(height: AppSpacing.md),
+                ] else if (hydration.status == HydrationStatus.failed) ...[
+                  LexivoraCard(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Text(
+                          hydration.errorMessage ?? 'Could not restore your cloud progress right now.',
+                          style: textTheme.bodyMedium?.copyWith(
+                            color: AppColors.error,
+                          ),
+                        ),
+                        const SizedBox(height: AppSpacing.sm),
+                        LexivoraSecondaryButton(
+                          label: 'Retry cloud restoration',
+                          icon: Icons.refresh_rounded,
+                          onPressed: () => ref
+                              .read(accountHydrationProvider.notifier)
+                              .retryHydration(),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: AppSpacing.md),
+                ],
+                if (hasEligibleGuest) ...[
+                  const SectionHeader(title: 'Unclaimed guest progress found'),
+                  const SizedBox(height: AppSpacing.sm),
+                  LexivoraCard(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Text(
+                          'This device has an unclaimed guest learning session. '
+                          'You can merge it into ${authState.user!.email} once. '
+                          'It will never be merged automatically.',
+                          style: textTheme.bodyMedium,
+                        ),
+                        if (_guestMigrationMessage != null) ...[
+                          const SizedBox(height: AppSpacing.sm),
+                          Text(
+                            _guestMigrationMessage!,
+                            style: textTheme.bodySmall?.copyWith(
+                              color: _guestMigrationIsError
+                                  ? AppColors.error
+                                  : AppColors.primary,
+                            ),
+                          ),
+                        ],
+                        const SizedBox(height: AppSpacing.md),
+                        LexivoraPrimaryButton(
+                          label: 'Merge guest progress into account',
+                          icon: Icons.merge_type_rounded,
+                          isLoading: _isMigratingGuest,
+                          onPressed: _isMigratingGuest
+                              ? null
+                              : _confirmAndMigrateGuest,
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: AppSpacing.lg),
+                ] else if (_guestMigrationMessage != null) ...[
+                  LexivoraCard(
+                    child: Text(
+                      _guestMigrationMessage!,
+                      style: textTheme.bodySmall?.copyWith(
+                        color: _guestMigrationIsError
+                            ? AppColors.error
+                            : AppColors.primary,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: AppSpacing.md),
+                ],
+                const SectionHeader(title: 'Cloud backup & sync'),
+                const SizedBox(height: AppSpacing.sm),
+                _MigrationStatusCard(
+                  checkpoint: migration,
+                  currentUid: authState.user!.uid,
+                  onSync: () => _runMigration(),
+                  onFullResync: () => _runMigration(forceFullResync: true),
                 ),
                 const SizedBox(height: AppSpacing.md),
-              ],
-              const SectionHeader(title: 'Cloud backup & sync'),
-              const SizedBox(height: AppSpacing.sm),
-              _MigrationStatusCard(
-                checkpoint: migration,
-                currentUid: authState.user!.uid,
-                onSync: () => _runMigration(),
-                onFullResync: () => _runMigration(forceFullResync: true),
-              ),
-              const SizedBox(height: AppSpacing.md),
-              LexivoraPrimaryButton(
-                label: 'Continue to Today',
-                icon: Icons.arrow_forward_rounded,
-                onPressed: hydration.isBlocking
-                    ? null
-                    : () {
-                        if (GoRouter.maybeOf(context) != null) {
-                          context.go(AppRoutes.today);
-                        }
-                      },
-              ),
-              const SizedBox(height: AppSpacing.sm),
-              LexivoraSecondaryButton(
-                label: 'Sign out',
-                icon: Icons.logout_rounded,
-                onPressed: authState.isBusy ? null : _handleSignOut,
-              ),
-            ] else ...[
-              if (guestSession.isActive) ...[
-                LexivoraSecondaryButton(
-                  label: 'Leave guest mode',
-                  icon: Icons.switch_account_outlined,
-                  onPressed: authState.isBusy ? null : _leaveGuestMode,
+                LexivoraPrimaryButton(
+                  label: 'Continue to Today',
+                  icon: Icons.arrow_forward_rounded,
+                  onPressed: hydration.isBlocking
+                      ? null
+                      : () {
+                          if (GoRouter.maybeOf(context) != null) {
+                            context.go(AppRoutes.today);
+                          }
+                        },
                 ),
-                const SizedBox(height: AppSpacing.lg),
-              ],
-              SectionHeader(
-                title: _isRegisterMode ? 'Create optional account' : 'Sign in',
-              ),
-              const SizedBox(height: AppSpacing.sm),
-              LexivoraCard(
-                child: Form(
-                  key: _formKey,
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      if (_isRegisterMode) ...[
+                const SizedBox(height: AppSpacing.sm),
+                LexivoraSecondaryButton(
+                  label: 'Sign out',
+                  icon: Icons.logout_rounded,
+                  onPressed: authState.isBusy ? null : _handleSignOut,
+                ),
+              ] else ...[
+                if (guestSession.isActive) ...[
+                  LexivoraSecondaryButton(
+                    label: 'Leave guest mode',
+                    icon: Icons.switch_account_outlined,
+                    onPressed: authState.isBusy ? null : _leaveGuestMode,
+                  ),
+                  const SizedBox(height: AppSpacing.lg),
+                ],
+                SectionHeader(
+                  title: _isRegisterMode
+                      ? 'Create optional account'
+                      : 'Sign in',
+                ),
+                const SizedBox(height: AppSpacing.sm),
+                LexivoraCard(
+                  child: Form(
+                    key: _formKey,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        if (_isRegisterMode) ...[
+                          LexivoraTextField(
+                            controller: _nameController,
+                            label: 'Name',
+                            hintText: 'Your full name',
+                            textCapitalization: TextCapitalization.words,
+                            textInputAction: TextInputAction.next,
+                            autofillHints: const [AutofillHints.name],
+                            validator: (value) {
+                              if ((value ?? '').trim().isEmpty) {
+                                return 'Enter your name.';
+                              }
+                              return null;
+                            },
+                          ),
+                          const SizedBox(height: AppSpacing.sm),
+                        ],
                         LexivoraTextField(
-                          controller: _nameController,
-                          label: 'Name',
-                          hintText: 'Your full name',
-                          textCapitalization: TextCapitalization.words,
+                          controller: _emailController,
+                          label: 'Email',
+                          hintText: 'name@example.com',
+                          errorText: _resetEmailError,
+                          keyboardType: TextInputType.emailAddress,
                           textInputAction: TextInputAction.next,
-                          autofillHints: const [AutofillHints.name],
+                          autofillHints: const [AutofillHints.email],
+                          onChanged: (_) {
+                            if (_resetEmailError != null) {
+                              setState(() => _resetEmailError = null);
+                            }
+                          },
                           validator: (value) {
-                            if ((value ?? '').trim().isEmpty) {
-                              return 'Enter your name.';
+                            if (!_looksLikeEmail(value ?? '')) {
+                              return 'Enter a valid email address.';
                             }
                             return null;
                           },
                         ),
                         const SizedBox(height: AppSpacing.sm),
-                      ],
-                      LexivoraTextField(
-                        controller: _emailController,
-                        label: 'Email',
-                        hintText: 'name@example.com',
-                        errorText: _resetEmailError,
-                        keyboardType: TextInputType.emailAddress,
-                        textInputAction: TextInputAction.next,
-                        autofillHints: const [AutofillHints.email],
-                        onChanged: (_) {
-                          if (_resetEmailError != null) {
-                            setState(() => _resetEmailError = null);
-                          }
-                        },
-                        validator: (value) {
-                          if (!_looksLikeEmail(value ?? '')) {
-                            return 'Enter a valid email address.';
-                          }
-                          return null;
-                        },
-                      ),
-                      const SizedBox(height: AppSpacing.sm),
-                      LexivoraTextField(
-                        controller: _passwordController,
-                        label: 'Password',
-                        obscureText: _obscurePassword,
-                        textInputAction: _isRegisterMode
-                            ? TextInputAction.next
-                            : TextInputAction.done,
-                        autofillHints: [
-                          _isRegisterMode
-                              ? AutofillHints.newPassword
-                              : AutofillHints.password,
-                        ],
-                        suffixIcon: IconButton(
-                          tooltip: _obscurePassword
-                              ? 'Show password'
-                              : 'Hide password',
-                          icon: Icon(
-                            _obscurePassword
-                                ? Icons.visibility_outlined
-                                : Icons.visibility_off_outlined,
-                            color: AppColors.textMuted,
-                          ),
-                          onPressed: () => setState(
-                            () => _obscurePassword = !_obscurePassword,
-                          ),
-                        ),
-                        onSubmitted: (_) {
-                          if (!_isRegisterMode) _submitAuth();
-                        },
-                        validator: (value) {
-                          final raw = value ?? '';
-                          if (raw.isEmpty) {
-                            return 'Enter your password.';
-                          }
-                          if (_isRegisterMode && raw.length < 6) {
-                            return 'Password must be at least 6 characters.';
-                          }
-                          return null;
-                        },
-                      ),
-                      if (_isRegisterMode) ...[
-                        const SizedBox(height: AppSpacing.sm),
                         LexivoraTextField(
-                          controller: _confirmPasswordController,
-                          label: 'Re-enter Password',
-                          obscureText: _obscureConfirmPassword,
-                          textInputAction: TextInputAction.done,
-                          autofillHints: const [AutofillHints.newPassword],
+                          controller: _passwordController,
+                          label: 'Password',
+                          obscureText: _obscurePassword,
+                          textInputAction: _isRegisterMode
+                              ? TextInputAction.next
+                              : TextInputAction.done,
+                          autofillHints: [
+                            _isRegisterMode
+                                ? AutofillHints.newPassword
+                                : AutofillHints.password,
+                          ],
                           suffixIcon: IconButton(
-                            tooltip: _obscureConfirmPassword
-                                ? 'Show confirm password'
-                                : 'Hide confirm password',
+                            tooltip: _obscurePassword
+                                ? 'Show password'
+                                : 'Hide password',
                             icon: Icon(
-                              _obscureConfirmPassword
+                              _obscurePassword
                                   ? Icons.visibility_outlined
                                   : Icons.visibility_off_outlined,
                               color: AppColors.textMuted,
                             ),
                             onPressed: () => setState(
-                              () => _obscureConfirmPassword =
-                                  !_obscureConfirmPassword,
+                              () => _obscurePassword = !_obscurePassword,
                             ),
                           ),
-                          onSubmitted: (_) => _submitAuth(),
+                          onSubmitted: (_) {
+                            if (!_isRegisterMode) _submitAuth();
+                          },
                           validator: (value) {
-                            final confirm = value ?? '';
-                            if (confirm.isEmpty) {
-                              return 'Re-enter your password.';
+                            final raw = value ?? '';
+                            if (raw.isEmpty) {
+                              return 'Enter your password.';
                             }
-                            if (confirm != _passwordController.text) {
-                              return 'Passwords do not match.';
+                            if (_isRegisterMode && raw.length < 6) {
+                              return 'Password must be at least 6 characters.';
                             }
                             return null;
                           },
                         ),
-                        const SizedBox(height: AppSpacing.sm),
-                        Row(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Semantics(
-                              label:
-                                  'I agree to the Terms and Conditions and '
-                                  'Privacy Policy.',
-                              checked: _acceptedTerms,
-                              child: SizedBox(
-                                width: AppSpacing.minTouchTarget,
-                                height: AppSpacing.minTouchTarget,
-                                child: Checkbox(
-                                  value: _acceptedTerms,
-                                  activeColor: AppColors.primary,
-                                  onChanged: authState.isBusy
-                                      ? null
-                                      : (checked) {
-                                          setState(() {
-                                            _acceptedTerms = checked ?? false;
-                                            if (_acceptedTerms) {
-                                              _termsError = null;
-                                            }
-                                          });
-                                        },
-                                ),
+                        if (_isRegisterMode) ...[
+                          const SizedBox(height: AppSpacing.sm),
+                          LexivoraTextField(
+                            controller: _confirmPasswordController,
+                            label: 'Re-enter Password',
+                            obscureText: _obscureConfirmPassword,
+                            textInputAction: TextInputAction.done,
+                            autofillHints: const [AutofillHints.newPassword],
+                            suffixIcon: IconButton(
+                              tooltip: _obscureConfirmPassword
+                                  ? 'Show confirm password'
+                                  : 'Hide confirm password',
+                              icon: Icon(
+                                _obscureConfirmPassword
+                                    ? Icons.visibility_outlined
+                                    : Icons.visibility_off_outlined,
+                                color: AppColors.textMuted,
+                              ),
+                              onPressed: () => setState(
+                                () => _obscureConfirmPassword =
+                                    !_obscureConfirmPassword,
                               ),
                             ),
-                            const SizedBox(width: AppSpacing.xs),
-                            Expanded(
-                              child: Padding(
-                                padding: const EdgeInsets.only(top: 10),
-                                child: Text.rich(
-                                  TextSpan(
-                                    style: textTheme.bodySmall?.copyWith(
-                                      color: AppColors.textSecondary,
-                                    ),
-                                    children: [
-                                      const TextSpan(text: 'I agree to the '),
-                                      TextSpan(
-                                        text: 'Terms and Conditions',
-                                        recognizer: _termsRecognizer,
-                                        style: const TextStyle(
-                                          color: AppColors.primary,
-                                          fontWeight: FontWeight.w600,
-                                          decoration: TextDecoration.underline,
-                                        ),
-                                      ),
-                                      const TextSpan(text: ' and '),
-                                      TextSpan(
-                                        text: 'Privacy Policy',
-                                        recognizer: _privacyRecognizer,
-                                        style: const TextStyle(
-                                          color: AppColors.primary,
-                                          fontWeight: FontWeight.w600,
-                                          decoration: TextDecoration.underline,
-                                        ),
-                                      ),
-                                      const TextSpan(text: '.'),
-                                    ],
+                            onSubmitted: (_) => _submitAuth(),
+                            validator: (value) {
+                              final confirm = value ?? '';
+                              if (confirm.isEmpty) {
+                                return 'Re-enter your password.';
+                              }
+                              if (confirm != _passwordController.text) {
+                                return 'Passwords do not match.';
+                              }
+                              return null;
+                            },
+                          ),
+                          const SizedBox(height: AppSpacing.sm),
+                          Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Semantics(
+                                label:
+                                    'I agree to the Terms and Conditions and '
+                                    'Privacy Policy.',
+                                checked: _acceptedTerms,
+                                child: SizedBox(
+                                  width: AppSpacing.minTouchTarget,
+                                  height: AppSpacing.minTouchTarget,
+                                  child: Checkbox(
+                                    value: _acceptedTerms,
+                                    activeColor: AppColors.primary,
+                                    onChanged: authState.isBusy
+                                        ? null
+                                        : (checked) {
+                                            setState(() {
+                                              _acceptedTerms = checked ?? false;
+                                              if (_acceptedTerms) {
+                                                _termsError = null;
+                                              }
+                                            });
+                                          },
                                   ),
+                                ),
+                              ),
+                              const SizedBox(width: AppSpacing.xs),
+                              Expanded(
+                                child: Padding(
+                                  padding: const EdgeInsets.only(top: 10),
+                                  child: Text.rich(
+                                    TextSpan(
+                                      style: textTheme.bodySmall?.copyWith(
+                                        color: AppColors.textSecondary,
+                                      ),
+                                      children: [
+                                        const TextSpan(text: 'I agree to the '),
+                                        TextSpan(
+                                          text: 'Terms and Conditions',
+                                          recognizer: _termsRecognizer,
+                                          style: const TextStyle(
+                                            color: AppColors.primary,
+                                            fontWeight: FontWeight.w600,
+                                            decoration:
+                                                TextDecoration.underline,
+                                          ),
+                                        ),
+                                        const TextSpan(text: ' and '),
+                                        TextSpan(
+                                          text: 'Privacy Policy',
+                                          recognizer: _privacyRecognizer,
+                                          style: const TextStyle(
+                                            color: AppColors.primary,
+                                            fontWeight: FontWeight.w600,
+                                            decoration:
+                                                TextDecoration.underline,
+                                          ),
+                                        ),
+                                        const TextSpan(text: '.'),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                          if (_termsError != null) ...[
+                            const SizedBox(height: AppSpacing.xs),
+                            Padding(
+                              padding: const EdgeInsets.only(
+                                left: AppSpacing.xs,
+                              ),
+                              child: Text(
+                                _termsError!,
+                                style: textTheme.bodySmall?.copyWith(
+                                  color: AppColors.error,
                                 ),
                               ),
                             ),
                           ],
-                        ),
-                        if (_termsError != null) ...[
-                          const SizedBox(height: AppSpacing.xs),
-                          Padding(
-                            padding: const EdgeInsets.only(left: AppSpacing.xs),
-                            child: Text(
-                              _termsError!,
-                              style: textTheme.bodySmall?.copyWith(
-                                color: AppColors.error,
-                              ),
-                            ),
-                          ),
                         ],
-                      ],
-                      const SizedBox(height: AppSpacing.md),
-                      LexivoraPrimaryButton(
-                        label: _isRegisterMode ? 'Create account' : 'Sign in',
-                        isLoading: authState.isBusy,
-                        onPressed:
-                            authState.isBusy ||
-                                (_isRegisterMode && !_acceptedTerms)
-                            ? null
-                            : _submitAuth,
-                      ),
-                      const SizedBox(height: AppSpacing.xs),
-                      Wrap(
-                        alignment: WrapAlignment.spaceBetween,
-                        children: [
-                          TextButton(
-                            onPressed: authState.isBusy ? null : _switchMode,
-                            child: Text(
-                              _isRegisterMode
-                                  ? 'Already have an account? Sign in'
-                                  : 'New here? Create account',
-                            ),
-                          ),
-                          if (!_isRegisterMode)
+                        const SizedBox(height: AppSpacing.md),
+                        LexivoraPrimaryButton(
+                          label: _isRegisterMode ? 'Create account' : 'Sign in',
+                          isLoading: authState.isBusy,
+                          onPressed:
+                              authState.isBusy ||
+                                  (_isRegisterMode && !_acceptedTerms)
+                              ? null
+                              : _submitAuth,
+                        ),
+                        const SizedBox(height: AppSpacing.xs),
+                        Wrap(
+                          alignment: WrapAlignment.spaceBetween,
+                          children: [
                             TextButton(
-                              onPressed: authState.isBusy
-                                  ? null
-                                  : _requestPasswordReset,
-                              child: const Text('Forgot password?'),
-                            ),
-                        ],
-                      ),
-                      if (!_isRegisterMode) ...[
-                        const SizedBox(height: AppSpacing.xs),
-                        Center(
-                          child: Text.rich(
-                            textAlign: TextAlign.center,
-                            TextSpan(
-                              style: textTheme.bodySmall?.copyWith(
-                                color: AppColors.textMuted,
+                              onPressed: authState.isBusy ? null : _switchMode,
+                              child: Text(
+                                _isRegisterMode
+                                    ? 'Already have an account? Sign in'
+                                    : 'New here? Create account',
                               ),
-                              children: [
-                                TextSpan(
-                                  text: 'Terms and Conditions',
-                                  recognizer: _termsRecognizer,
-                                  style: const TextStyle(
-                                    color: AppColors.primary,
-                                    decoration: TextDecoration.underline,
-                                  ),
+                            ),
+                            if (!_isRegisterMode)
+                              TextButton(
+                                onPressed: authState.isBusy
+                                    ? null
+                                    : _requestPasswordReset,
+                                child: const Text('Forgot password?'),
+                              ),
+                          ],
+                        ),
+                        if (!_isRegisterMode) ...[
+                          const SizedBox(height: AppSpacing.xs),
+                          Center(
+                            child: Text.rich(
+                              textAlign: TextAlign.center,
+                              TextSpan(
+                                style: textTheme.bodySmall?.copyWith(
+                                  color: AppColors.textMuted,
                                 ),
-                                const TextSpan(text: '  •  '),
-                                TextSpan(
-                                  text: 'Privacy Policy',
-                                  recognizer: _privacyRecognizer,
-                                  style: const TextStyle(
-                                    color: AppColors.primary,
-                                    decoration: TextDecoration.underline,
+                                children: [
+                                  TextSpan(
+                                    text: 'Terms and Conditions',
+                                    recognizer: _termsRecognizer,
+                                    style: const TextStyle(
+                                      color: AppColors.primary,
+                                      decoration: TextDecoration.underline,
+                                    ),
                                   ),
-                                ),
-                              ],
+                                  const TextSpan(text: '  •  '),
+                                  TextSpan(
+                                    text: 'Privacy Policy',
+                                    recognizer: _privacyRecognizer,
+                                    style: const TextStyle(
+                                      color: AppColors.primary,
+                                      decoration: TextDecoration.underline,
+                                    ),
+                                  ),
+                                ],
+                              ),
                             ),
                           ),
-                        ),
-                      ],
-                    ],
-                  ),
-                ),
-              ),
-            ],
-            const SizedBox(height: AppSpacing.lg),
-            const SectionHeader(title: 'AI feedback status'),
-            const SizedBox(height: AppSpacing.sm),
-            LexivoraCard(
-              onTap: () {
-                if (GoRouter.maybeOf(context) != null) {
-                  context.push(AppRoutes.aiSettings);
-                }
-              },
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          aiSettings.mode == AiConnectionMode.workerBackend
-                              ? 'Articulation AI is ready'
-                              : aiSettings.mode == AiConnectionMode.byokGroq
-                              ? 'AI feedback connected (optional Groq key)'
-                              : 'AI feedback unavailable',
-                          style: textTheme.titleSmall,
-                        ),
-                        const SizedBox(height: AppSpacing.xs),
-                        Text(
-                          aiSettings.isAvailable
-                              ? kAiSpeakingLimitationsNotice
-                              : kAiDisabledUserMessage,
-                          style: textTheme.bodySmall,
-                        ),
+                        ],
                       ],
                     ),
                   ),
-                  const SizedBox(width: AppSpacing.xs),
-                  const Icon(
-                    Icons.chevron_right_rounded,
-                    color: AppColors.textMuted,
-                  ),
-                ],
+                ),
+              ],
+              const SizedBox(height: AppSpacing.lg),
+              const SectionHeader(title: 'AI feedback status'),
+              const SizedBox(height: AppSpacing.sm),
+              LexivoraCard(
+                onTap: () {
+                  if (GoRouter.maybeOf(context) != null) {
+                    context.push(AppRoutes.aiSettings);
+                  }
+                },
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            aiSettings.mode == AiConnectionMode.workerBackend
+                                ? 'Articulation AI is ready'
+                                : aiSettings.mode == AiConnectionMode.byokGroq
+                                ? 'AI feedback connected (optional Groq key)'
+                                : 'AI feedback unavailable',
+                            style: textTheme.titleSmall,
+                          ),
+                          const SizedBox(height: AppSpacing.xs),
+                          Text(
+                            aiSettings.isAvailable
+                                ? kAiSpeakingLimitationsNotice
+                                : kAiDisabledUserMessage,
+                            style: textTheme.bodySmall,
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(width: AppSpacing.xs),
+                    const Icon(
+                      Icons.chevron_right_rounded,
+                      color: AppColors.textMuted,
+                    ),
+                  ],
+                ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );

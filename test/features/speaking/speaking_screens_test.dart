@@ -198,6 +198,14 @@ void main() {
         await tester.tap(find.text('Speak'));
         await tester.pump();
         speech.emitFinal('My name is Alex and I enjoy learning English.');
+        await tester.pump(const Duration(milliseconds: 50));
+        // Conversation mode keeps listening across segment cuts until Stop.
+        expect(
+          find.text('My name is Alex and I enjoy learning English.'),
+          findsOneWidget,
+        );
+        await tester.ensureVisible(find.text('Stop listening'));
+        await tester.tap(find.text('Stop listening'));
         await tester.pumpAndSettle();
 
         expect(find.text('Response transcribed'), findsOneWidget);

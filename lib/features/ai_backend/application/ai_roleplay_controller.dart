@@ -136,17 +136,49 @@ class AiRoleplayState {
 /// history, speech recognition input, typed fallback, optional TTS playback,
 /// retry handling, and AI-generated completion summary.
 class AiRoleplayController extends Notifier<AiRoleplayState> {
+  static const Duration _segmentListenFor = Duration(seconds: 60);
+  static const Duration _segmentPauseFor = Duration(seconds: 6);
+  static const Duration _maxTotalListenDuration = Duration(seconds: 90);
+  static const Duration _segmentRestartDelay = Duration(milliseconds: 250);
+  static const int _maxSegmentRestarts = 8;
+  static const int _maxConsecutiveEmptyRestarts = 2;
+
   int _sessionGen = 0;
   int _listenGen = 0;
+  int _segmentGen = 0;
   int _turnSeq = 0;
+  bool _userRequestedStop = false;
+  String _committedTranscript = '';
+  String _currentSegmentPartial = '';
+  int _segmentRestartCount = 0;
+  int _consecutiveEmptyRestarts = 0;
+  DateTime? _listenStartedAt;
+  Timer? _restartTimer;
+
+  void _cancelRestartTimer() {
+    _restartTimer?.cancel();
+    _restartTimer = null;
+  }
+
+  void _resetListeningBuffers() {
+    _cancelRestartTimer();
+    _userRequestedStop = false;
+    _committedTranscript = '';
+    _currentSegmentPartial = '';
+    _segmentRestartCount = 0;
+    _consecutiveEmptyRestarts = 0;
+    _listenStartedAt = null;
+  }
 
   @override
   AiRoleplayState build() {
     final speechService = ref.read(speechRecognitionServiceProvider);
     final ttsService = ref.read(ttsServiceProvider);
     ref.onDispose(() {
+      _cancelRestartTimer();
       _sessionGen++;
       _listenGen++;
+      _segmentGen++;
       unawaited(speechService.cancelListening());
       unawaited(ttsService.stop());
     });
@@ -160,6 +192,8 @@ class AiRoleplayController extends Notifier<AiRoleplayState> {
   }) async {
     final gen = ++_sessionGen;
     _listenGen++;
+    _segmentGen++;
+    _resetListeningBuffers();
     unawaited(ref.read(speechRecognitionServiceProvider).cancelListening());
     unawaited(ref.read(ttsServiceProvider).stop());
 
@@ -234,6 +268,23 @@ class AiRoleplayController extends Notifier<AiRoleplayState> {
     }
   }
 
+  bool _canAutoRestartSegment({required bool segmentHadSpeech}) {
+    if (_userRequestedStop) return false;
+    final hasAnySpeech =
+        segmentHadSpeech || _committedTranscript.trim().isNotEmpty;
+    if (!hasAnySpeech) return false;
+    if (_segmentRestartCount >= _maxSegmentRestarts) return false;
+    final nextEmptyCount = segmentHadSpeech ? 0 : _consecutiveEmptyRestarts + 1;
+    if (nextEmptyCount >= _maxConsecutiveEmptyRestarts) return false;
+    final startedAt = _listenStartedAt;
+    if (startedAt != null &&
+        ref.read(clockProvider)().difference(startedAt) >=
+            _maxTotalListenDuration) {
+      return false;
+    }
+    return true;
+  }
+
   Future<void> startListening() async {
     if (state.status != AiRoleplayStatus.active &&
         state.status != AiRoleplayStatus.error) {
@@ -243,6 +294,9 @@ class AiRoleplayController extends Notifier<AiRoleplayState> {
 
     final sessionGen = _sessionGen;
     final listenGen = ++_listenGen;
+    _segmentGen++;
+    _resetListeningBuffers();
+    _listenStartedAt = ref.read(clockProvider)();
     final speech = ref.read(speechRecognitionServiceProvider);
     final tts = ref.read(ttsServiceProvider);
 
@@ -267,85 +321,10 @@ class AiRoleplayController extends Notifier<AiRoleplayState> {
           listenGen != _listenGen) {
         return;
       }
-
-      var latestPartial = '';
-      var completed = false;
-      Future<void> finalize(String text) async {
-        if (completed) return;
-        completed = true;
-        if (!ref.mounted ||
-            sessionGen != _sessionGen ||
-            listenGen != _listenGen) {
-          return;
-        }
-        final trimmed = text.trim();
-        if (trimmed.isEmpty) {
-          state = state.copyWith(
-            status: AiRoleplayStatus.active,
-            liveTranscript: '',
-            errorMessage:
-                'No speech was recognized. Tap the mic to try again or type '
-                'your response.',
-          );
-          return;
-        }
-        state = state.copyWith(
-          status: AiRoleplayStatus.active,
-          liveTranscript: trimmed,
-          clearError: true,
-        );
-        await sendUserResponse(trimmed);
-      }
-
-      await speech.startListening(
-        localeId: tts.activeLocale ?? 'en_US',
-        listenFor: const Duration(seconds: 30),
-        pauseFor: const Duration(seconds: 4),
-        useDictationMode: true,
-        onResult: (result) {
-          if (!ref.mounted ||
-              sessionGen != _sessionGen ||
-              listenGen != _listenGen) {
-            return;
-          }
-          final words = result.recognizedWords.trim();
-          if (words.isNotEmpty) {
-            latestPartial = words;
-            state = state.copyWith(liveTranscript: words);
-          }
-          if (result.isFinal) {
-            unawaited(finalize(words.isNotEmpty ? words : latestPartial));
-          }
-        },
-        onError: (failure) {
-          if (!ref.mounted ||
-              sessionGen != _sessionGen ||
-              listenGen != _listenGen ||
-              completed) {
-            return;
-          }
-          if (latestPartial.isNotEmpty) {
-            unawaited(finalize(latestPartial));
-            return;
-          }
-          completed = true;
-          state = state.copyWith(
-            status: AiRoleplayStatus.active,
-            liveTranscript: '',
-            errorMessage: failure.message,
-          );
-        },
-        onStatus: (status) {
-          if (!ref.mounted ||
-              sessionGen != _sessionGen ||
-              listenGen != _listenGen ||
-              completed) {
-            return;
-          }
-          if (status == SpeechRecognitionStatus.done) {
-            unawaited(finalize(latestPartial));
-          }
-        },
+      await _startSegment(
+        sessionGen: sessionGen,
+        listenGen: listenGen,
+        segGen: ++_segmentGen,
       );
     } on AppFailure catch (failure) {
       if (!ref.mounted ||
@@ -374,15 +353,198 @@ class AiRoleplayController extends Notifier<AiRoleplayState> {
     }
   }
 
+  Future<void> _startSegment({
+    required int sessionGen,
+    required int listenGen,
+    required int segGen,
+  }) async {
+    if (!ref.mounted ||
+        _userRequestedStop ||
+        sessionGen != _sessionGen ||
+        listenGen != _listenGen ||
+        segGen != _segmentGen ||
+        state.status != AiRoleplayStatus.listening) {
+      return;
+    }
+    final speech = ref.read(speechRecognitionServiceProvider);
+    final tts = ref.read(ttsServiceProvider);
+    var segmentDone = false;
+
+    Future<void> finalizeNow(String text) async {
+      if (segmentDone) return;
+      segmentDone = true;
+      _cancelRestartTimer();
+      _segmentGen++;
+      if (!ref.mounted ||
+          sessionGen != _sessionGen ||
+          listenGen != _listenGen) {
+        return;
+      }
+      final trimmed = text.trim();
+      if (trimmed.isEmpty) {
+        state = state.copyWith(
+          status: AiRoleplayStatus.active,
+          liveTranscript: '',
+          errorMessage:
+              'No speech was recognized. Tap the mic to try again or type '
+              'your response.',
+        );
+        return;
+      }
+      state = state.copyWith(
+        status: AiRoleplayStatus.active,
+        liveTranscript: trimmed,
+        clearError: true,
+      );
+      await sendUserResponse(trimmed);
+    }
+
+    void handleSegmentEnd(String segmentWords, {required bool recoverable}) {
+      if (segmentDone) return;
+      segmentDone = true;
+      if (!ref.mounted ||
+          sessionGen != _sessionGen ||
+          listenGen != _listenGen ||
+          segGen != _segmentGen) {
+        return;
+      }
+      final seg = segmentWords.trim().isNotEmpty
+          ? segmentWords.trim()
+          : _currentSegmentPartial.trim();
+      final combined = appendTranscriptSegment(_committedTranscript, seg);
+
+      if (recoverable &&
+          _canAutoRestartSegment(segmentHadSpeech: seg.isNotEmpty)) {
+        if (seg.isNotEmpty) {
+          _committedTranscript = combined;
+          _consecutiveEmptyRestarts = 0;
+        } else {
+          _consecutiveEmptyRestarts++;
+        }
+        _currentSegmentPartial = '';
+        _segmentRestartCount++;
+        final nextSegGen = ++_segmentGen;
+        state = state.copyWith(
+          status: AiRoleplayStatus.listening,
+          liveTranscript: _committedTranscript,
+          clearError: true,
+        );
+        _cancelRestartTimer();
+        _restartTimer = Timer(_segmentRestartDelay, () {
+          _restartTimer = null;
+          unawaited(
+            _startSegment(
+              sessionGen: sessionGen,
+              listenGen: listenGen,
+              segGen: nextSegGen,
+            ).catchError((_) {
+              if (!ref.mounted ||
+                  sessionGen != _sessionGen ||
+                  listenGen != _listenGen ||
+                  nextSegGen != _segmentGen) {
+                return;
+              }
+              if (_committedTranscript.trim().isNotEmpty) {
+                unawaited(finalizeNow(_committedTranscript));
+              } else {
+                state = state.copyWith(
+                  status: AiRoleplayStatus.active,
+                  liveTranscript: '',
+                  errorMessage:
+                      'Could not continue listening. Tap the mic to try again.',
+                );
+              }
+            }),
+          );
+        });
+        return;
+      }
+
+      unawaited(finalizeNow(combined));
+    }
+
+    await speech.startListening(
+      localeId: tts.activeLocale ?? 'en_US',
+      listenFor: _segmentListenFor,
+      pauseFor: _segmentPauseFor,
+      useDictationMode: true,
+      onResult: (result) {
+        if (!ref.mounted ||
+            sessionGen != _sessionGen ||
+            listenGen != _listenGen ||
+            segGen != _segmentGen) {
+          return;
+        }
+        final words = result.recognizedWords.trim();
+        if (words.isNotEmpty) {
+          _currentSegmentPartial = words;
+          final combined = appendTranscriptSegment(_committedTranscript, words);
+          state = state.copyWith(liveTranscript: combined);
+        }
+        if (result.isFinal) {
+          handleSegmentEnd(words, recoverable: true);
+        }
+      },
+      onError: (failure) {
+        if (!ref.mounted ||
+            sessionGen != _sessionGen ||
+            listenGen != _listenGen ||
+            segGen != _segmentGen ||
+            segmentDone) {
+          return;
+        }
+        final recoverable = failure.kind == SpeechRecognitionErrorKind.noSpeech;
+        if (recoverable) {
+          handleSegmentEnd(_currentSegmentPartial, recoverable: true);
+          return;
+        }
+        final committed = _committedTranscript.trim();
+        if (committed.isNotEmpty &&
+            failure.kind != SpeechRecognitionErrorKind.permissionDenied &&
+            failure.kind != SpeechRecognitionErrorKind.unavailable) {
+          unawaited(finalizeNow(committed));
+          return;
+        }
+        segmentDone = true;
+        _cancelRestartTimer();
+        _segmentGen++;
+        state = state.copyWith(
+          status: AiRoleplayStatus.active,
+          liveTranscript: committed,
+          errorMessage: failure.message,
+        );
+      },
+      onStatus: (status) {
+        if (!ref.mounted ||
+            sessionGen != _sessionGen ||
+            listenGen != _listenGen ||
+            segGen != _segmentGen ||
+            segmentDone) {
+          return;
+        }
+        if (status == SpeechRecognitionStatus.done) {
+          handleSegmentEnd(_currentSegmentPartial, recoverable: true);
+        }
+      },
+    );
+  }
+
   Future<void> stopListening() async {
     if (state.status != AiRoleplayStatus.listening) return;
-    final partial = state.liveTranscript.trim();
+    _userRequestedStop = true;
+    _cancelRestartTimer();
+    final combined = appendTranscriptSegment(
+      appendTranscriptSegment(_committedTranscript, _currentSegmentPartial),
+      state.liveTranscript,
+    );
     _listenGen++;
+    _segmentGen++;
     await ref.read(speechRecognitionServiceProvider).stopListening();
     if (!ref.mounted) return;
-    if (partial.isNotEmpty) {
+    _resetListeningBuffers();
+    if (combined.isNotEmpty) {
       state = state.copyWith(status: AiRoleplayStatus.active);
-      await sendUserResponse(partial);
+      await sendUserResponse(combined);
     } else {
       state = state.copyWith(
         status: AiRoleplayStatus.active,
@@ -395,7 +557,10 @@ class AiRoleplayController extends Notifier<AiRoleplayState> {
   }
 
   Future<void> cancelListening() async {
+    _userRequestedStop = true;
     _listenGen++;
+    _segmentGen++;
+    _resetListeningBuffers();
     await ref.read(speechRecognitionServiceProvider).cancelListening();
     if (!ref.mounted) return;
     if (state.status == AiRoleplayStatus.listening) {
@@ -513,7 +678,10 @@ class AiRoleplayController extends Notifier<AiRoleplayState> {
     if (sessionId == null || !state.hasUserTurn || state.isBusy) return;
 
     final gen = _sessionGen;
+    _userRequestedStop = true;
     _listenGen++;
+    _segmentGen++;
+    _resetListeningBuffers();
     unawaited(ref.read(speechRecognitionServiceProvider).cancelListening());
     unawaited(ref.read(ttsServiceProvider).stop());
 
@@ -590,7 +758,10 @@ class AiRoleplayController extends Notifier<AiRoleplayState> {
   }
 
   Future<void> stopMedia() async {
+    _userRequestedStop = true;
     _listenGen++;
+    _segmentGen++;
+    _resetListeningBuffers();
     await ref.read(speechRecognitionServiceProvider).cancelListening();
     await ref.read(ttsServiceProvider).stop();
     if (ref.mounted) {

@@ -136,10 +136,12 @@ class TodayScreen extends ConsumerWidget {
                         child: CircularProgressIndicator(strokeWidth: 1.8),
                       ),
                       const SizedBox(width: AppSpacing.xs),
-                      Text(
-                        'Syncing cloud progress…',
-                        style: textTheme.labelSmall?.copyWith(
-                          color: AppColors.textMuted,
+                      Flexible(
+                        child: Text(
+                          'Syncing cloud progress…',
+                          style: textTheme.labelSmall?.copyWith(
+                            color: AppColors.textMuted,
+                          ),
                         ),
                       ),
                     ],

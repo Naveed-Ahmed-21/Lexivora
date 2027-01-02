@@ -130,17 +130,27 @@ Use typed domain/application failures where useful. Convert platform and Firebas
 
 ## Local notifications (`lib/features/notifications/`)
 
-- **Local-only scheduling:** Uses `flutter_local_notifications`, `timezone`, and `flutter_timezone` with no Firebase Cloud Messaging (FCM) and no external push server.
+- **Local-first scheduling (guest & authenticated):** Uses `flutter_local_notifications`, `timezone`, and `flutter_timezone` so all 6 reminder types work offline without requiring sign-in or remote push.
+- **FCM client scaffold (`data/fcm_service.dart`):** Client-side Firebase Cloud Messaging integration is present; however, remote scheduled push delivery is **not** active because the ₹0 Cloudflare Worker backend has no FCM HTTP v1 sender or service-account secret, and iOS APNs credentials are not configured.
 - **Separation of concerns:**
-  - `domain/notification_models.dart`: Stable notification IDs (`1001`–`1005`), Android channels, iOS category IDs, validated deep-link routes, `QuietHours`, `NotificationPreferences`, `NotificationContextSnapshot`, and `PlannedNotification`.
+  - `domain/notification_models.dart`: Stable notification IDs (`1001`–`1006` covering daily vocabulary, due SM-2 reviews, speaking practice, streak, weekly challenge, and 30-day challenge), Android channels, iOS category IDs, validated deep-link routes, `QuietHours`, `NotificationPreferences`, `NotificationContextSnapshot`, and `PlannedNotification`.
   - `domain/notification_scheduler.dart`: Pure Dart scheduling/deduplication engine reading real daily session, SM-2 review, speaking attempt, streak, weekly challenge, and 30-day challenge state.
   - `data/local_notification_repository.dart`: Identity-scoped persistence backed by `PreferencesService` (`notification_preferences_v1`).
-  - `data/local_notification_service.dart`: `NotificationService` abstraction and `FlutterLocalNotificationService` implementation (Android `inexactAllowWhileIdle`, iOS `UNUserNotificationCenter` categories, no launch-time OS prompt).
-  - `application/notification_providers.dart`: `NotificationController`, `notificationContextProvider`, and `pendingNotificationRouteProvider` with automatic reconciliation on launch, app resume, preference updates, and learning progress changes.
-  - `presentation/notification_settings_screen.dart`: Settings UI with permission status, benefit rationale dialog before requesting OS permission, individual toggles/times, quiet hours, and system settings fallback.
+  - `data/local_notification_service.dart`: `NotificationService` abstraction and `FlutterLocalNotificationService` implementation (Android `inexactAllowWhileIdle`, monochrome icon `@drawable/ic_stat_articulation`, iOS `UNUserNotificationCenter` categories).
+  - `application/notification_providers.dart`: `NotificationController`, `notificationContextProvider`, and `pendingNotificationRouteProvider` with automatic reconciliation on launch, app resume, preference updates, account switching, and learning progress changes.
+  - `presentation/notification_settings_screen.dart`: Settings UI with benefit rationale dialog before requesting OS permission, individual toggles/times, quiet hours, and system settings fallback (no test-notification trigger or permission-status debug card).
+  - First-launch permission rationale runs post-onboarding inside `MainShell` (never on the splash screen), guarded by a persistent marker so denied/opted-out users are never re-prompted.
 
 ## Firebase iOS configuration
 
 - `ios/Runner/GoogleService-Info.plist` is kept gitignored (`.gitignore`) and restored on Codemagic from `GOOGLE_SERVICE_INFO_PLIST_BASE64` with `PROJECT_ID` and `BUNDLE_ID` validation (no secrets echoed).
 - `ios/Runner.xcodeproj/project.pbxproj` bundles `GoogleService-Info.plist` into `Runner.app` via a safe conditional shell build phase so builds without the gitignored plist still compile in guest-mode fallback.
 - `FirebaseInitializer.initialize()` in `lib/main.dart` remains the single initialization point for both Android and iOS (no duplicate `FirebaseApp.configure()` in `AppDelegate.swift`).
+
+## Task 29–31 Auth, Continuous Listening & Auto-Sync Updates
+
+- **Authentication navigation (`auth_providers.dart`, `account_screen.dart`, `auth_entry_screen.dart`, `settings_screen.dart`):** Cleans up guest/session flags deterministically on logout and routes verified sign-in directly to `MainShell` (`/today`), preventing stale guest state from bouncing users back to `/auth`.
+- **Continuous speaking recognition (`AndroidSpeechRecognizerChannel.kt`, `android_speech_recognizer_client.dart`, `speech_recognition_service.dart`, `speaking_session_controller.dart`, `ai_roleplay_controller.dart`):** Replaces single-shot early cutoffs with bounded multi-segment listening, safe automatic restarts preserving partial/final transcripts across segments, and strict teardown on dispose/errors.
+  - Segment budgets: Word Pronunciation `25s` / `5s` pause, Sentence Speaking `45s` / `5s` pause (total cap `45s`), Conversation & AI Roleplay `60s` / `6s` pause (total cap `90s`), One-Minute Speaking `75s` / `6s` pause.
+- **Automatic UID-scoped cloud sync (`AutoSyncController`, `AccountHydrationController`):** Authenticated users automatically hydrate from and debounced-sync (`3s`) to Firestore Spark across the 11 deployed Firestore data groups (`SyncConflictResolver.merge`). Guest accounts remain strictly local-only and are never auto-merged into another account.
+- **Root rebuild optimization (`lib/app/app.dart`):** Uses `ref.listen<AutoSyncState>(autoSyncProvider, (_, _) {})` so `AutoSyncController` stays alive without rebuilding `MaterialApp.router` on background sync status updates.

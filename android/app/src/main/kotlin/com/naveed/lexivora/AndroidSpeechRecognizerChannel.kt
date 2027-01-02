@@ -109,6 +109,7 @@ class AndroidSpeechRecognizerChannel(
                 val pauseForMs = (call.argument<Number>("pauseForMs")?.toLong() ?: 3000L)
                     .coerceAtLeast(1000L)
                 val localeId = call.argument<String>("localeId")?.takeIf { it.isNotBlank() }
+                val useDictationMode = call.argument<Boolean>("useDictationMode") ?: false
 
                 if (!hasRecordAudioPermission()) {
                     result.error("permission_denied", "Microphone permission denied", null)
@@ -125,6 +126,7 @@ class AndroidSpeechRecognizerChannel(
                         listenForMs = listenForMs,
                         pauseForMs = pauseForMs,
                         localeId = localeId,
+                        useDictationMode = useDictationMode,
                         result = result,
                     )
                 }
@@ -162,6 +164,7 @@ class AndroidSpeechRecognizerChannel(
         listenForMs: Long,
         pauseForMs: Long,
         localeId: String?,
+        useDictationMode: Boolean,
         result: MethodChannel.Result,
     ) {
         // Always destroy any previous recognizer instance completely so Android 15
@@ -180,6 +183,12 @@ class AndroidSpeechRecognizerChannel(
         newRecognizer.setRecognitionListener(this)
         recognizer = newRecognizer
 
+        val minSpeechLengthMs = if (useDictationMode) {
+            pauseForMs.coerceAtLeast(6000L).coerceAtMost(listenForMs)
+        } else {
+            pauseForMs.coerceAtLeast(3000L).coerceAtMost(listenForMs)
+        }
+
         val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
             putExtra(
                 RecognizerIntent.EXTRA_LANGUAGE_MODEL,
@@ -189,6 +198,10 @@ class AndroidSpeechRecognizerChannel(
             putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
             putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 5)
             putExtra(
+                RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS,
+                minSpeechLengthMs,
+            )
+            putExtra(
                 RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS,
                 pauseForMs,
             )
@@ -196,6 +209,9 @@ class AndroidSpeechRecognizerChannel(
                 RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS,
                 pauseForMs,
             )
+            if (useDictationMode) {
+                putExtra("android.speech.extra.DICTATION_MODE", true)
+            }
             val resolvedLocale = localeId?.replace('_', '-') ?: Locale.getDefault().toLanguageTag()
             if (resolvedLocale.isNotBlank()) {
                 putExtra(RecognizerIntent.EXTRA_LANGUAGE, resolvedLocale)

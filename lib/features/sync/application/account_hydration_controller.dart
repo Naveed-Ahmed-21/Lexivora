@@ -9,6 +9,7 @@ import '../../auth/application/auth_providers.dart';
 import '../data/local_snapshot_collector.dart';
 import '../domain/sync_conflict_resolver.dart';
 import '../domain/sync_models.dart';
+import 'auto_sync_controller.dart';
 import 'sync_providers.dart';
 
 /// Explicit hydration states separating auth resolution from cloud data
@@ -42,6 +43,8 @@ class AccountHydrationState {
     this.hasLocalData = false,
     this.isSyncingInBackground = false,
     this.syncWarningMessage,
+    this.hasUnsyncedLocalDelta = false,
+    this.initialSyncedDigest,
   });
 
   static const AccountHydrationState idle = AccountHydrationState(
@@ -55,6 +58,8 @@ class AccountHydrationState {
   final bool hasLocalData;
   final bool isSyncingInBackground;
   final String? syncWarningMessage;
+  final bool hasUnsyncedLocalDelta;
+  final String? initialSyncedDigest;
 
   bool get isBlocking =>
       status == HydrationStatus.authLoading ||
@@ -192,10 +197,20 @@ class AccountHydrationController extends Notifier<AccountHydrationState> {
       final local = await collector.collect();
       final remoteHasData = _snapshotHasMeaningfulData(remote);
       final localHasData = _snapshotHasMeaningfulData(local);
+      final remoteDigest = AutoSyncController.computeSnapshotDigest(remote);
+      var hasUnsyncedDelta = false;
+      String? syncedDigest;
 
       if (remoteHasData || localHasData) {
         final merged = SyncConflictResolver.merge(local: local, remote: remote);
         await collector.applyMergedLocally(merged);
+        final mergedDigest = AutoSyncController.computeSnapshotDigest(merged);
+        hasUnsyncedDelta = mergedDigest != remoteDigest;
+        if (!hasUnsyncedDelta) {
+          syncedDigest = mergedDigest;
+        }
+      } else {
+        syncedDigest = remoteDigest;
       }
 
       if (!ref.mounted ||
@@ -215,6 +230,8 @@ class AccountHydrationController extends Notifier<AccountHydrationState> {
         hasCloudData: remoteHasData,
         hasLocalData: localHasData || remoteHasData,
         isSyncingInBackground: false,
+        hasUnsyncedLocalDelta: hasUnsyncedDelta,
+        initialSyncedDigest: syncedDigest,
       );
     } on AppFailure catch (failure) {
       if (!ref.mounted ||

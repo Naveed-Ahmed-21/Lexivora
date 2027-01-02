@@ -104,6 +104,17 @@ class AuthController extends Notifier<AuthState> {
       },
       onError: (_) {
         if (!ref.mounted) return;
+        // Never downgrade an already signed-in session to guest on a transient
+        // auth stream error (e.g. brief network interruption).
+        if (state.isSignedIn) {
+          state = state.copyWith(
+            isBusy: false,
+            errorMessage:
+                'Could not verify account status right now. Continuing with '
+                'your current session.',
+          );
+          return;
+        }
         state = state.copyWith(
           status: AuthStatus.guest,
           clearUser: true,

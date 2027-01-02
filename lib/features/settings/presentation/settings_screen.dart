@@ -15,6 +15,8 @@ import '../../onboarding/application/onboarding_controller.dart';
 import '../../practice/application/learning_level_controller.dart';
 import '../../speaking/application/accent_controller.dart';
 import '../../speaking/application/tts_voice_controller.dart';
+import '../../sync/application/auto_sync_controller.dart';
+import '../../sync/application/sync_providers.dart';
 import '../../vocabulary/application/meaning_language_controller.dart';
 import '../domain/app_info.dart';
 
@@ -107,14 +109,18 @@ class SettingsScreen extends ConsumerWidget {
                       ? null
                       : () async {
                           if (authState.isSignedIn) {
+                            await ref
+                                .read(guestSessionProvider.notifier)
+                                .deactivateGuestMode();
+                            ref
+                                .read(autoSyncProvider.notifier)
+                                .resetForSignOut();
+                            ref
+                                .read(migrationControllerProvider.notifier)
+                                .resetForSignOut();
                             final signedOut = await ref
                                 .read(authControllerProvider.notifier)
                                 .signOut();
-                            if (signedOut) {
-                              await ref
-                                  .read(guestSessionProvider.notifier)
-                                  .deactivateGuestMode();
-                            }
                             if (signedOut && context.mounted) {
                               ScaffoldMessenger.of(context).showSnackBar(
                                 const SnackBar(

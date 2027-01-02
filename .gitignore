@@ -46,6 +46,9 @@ app.*.map.json
 android/key.properties
 *.jks
 *.keystore
+*.p12
+*.pfx
+*.pepk
 
 # Local Firebase / platform service credentials
 android/app/google-services.json

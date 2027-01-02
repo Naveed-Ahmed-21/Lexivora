@@ -27,6 +27,7 @@ class _AuthEntryScreenState extends ConsumerState<AuthEntryScreen> {
   late final TapGestureRecognizer _termsRecognizer;
   late final TapGestureRecognizer _privacyRecognizer;
   bool _startingGuest = false;
+  bool _redirectingToToday = false;
   String? _errorMessage;
 
   @override
@@ -82,6 +83,34 @@ class _AuthEntryScreenState extends ConsumerState<AuthEntryScreen> {
     final authState = ref.watch(authControllerProvider);
     final textTheme = Theme.of(context).textTheme;
     final busy = _startingGuest || authState.isBusy;
+
+    // Never leave an authenticated learner stranded on the Auth Entry screen
+    // (for example via back navigation or external session restoration).
+    if (authState.isSignedIn && !_redirectingToToday) {
+      final router = GoRouter.maybeOf(context);
+      final currentPath = router == null
+          ? null
+          : (router.routerDelegate.currentConfiguration.matches.isNotEmpty
+                ? router
+                      .routerDelegate
+                      .currentConfiguration
+                      .last
+                      .matchedLocation
+                : router.routerDelegate.currentConfiguration.uri.path);
+      if (router != null && currentPath == AppRoutes.authEntry) {
+        _redirectingToToday = true;
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (!mounted) return;
+          if (ref.read(authControllerProvider).isSignedIn) {
+            router.go(AppRoutes.today);
+          } else {
+            _redirectingToToday = false;
+          }
+        });
+      }
+    } else if (!authState.isSignedIn && _redirectingToToday) {
+      _redirectingToToday = false;
+    }
 
     return Scaffold(
       backgroundColor: AppColors.background,

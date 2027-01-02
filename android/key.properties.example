@@ -1,0 +1,16 @@
+# Copy this file to android/key.properties (gitignored) and replace placeholders
+# with your real local upload keystore details. NEVER commit android/key.properties
+# or your .jks/.keystore file to Git.
+#
+# Alternatively, leave android/key.properties absent and provide these
+# environment variables in CI:
+#   ANDROID_KEYSTORE_PATH
+#   ANDROID_KEYSTORE_PASSWORD
+#   ANDROID_KEY_ALIAS
+#   ANDROID_KEY_PASSWORD
+
+storeFile=/ABSOLUTE/PATH/TO/articulation-upload.jks
+storePassword=REPLACE_WITH_KEYSTORE_PASSWORD
+keyAlias=upload
+keyPassword=REPLACE_WITH_KEY_PASSWORD
+

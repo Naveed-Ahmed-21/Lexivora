@@ -6,6 +6,7 @@ import 'package:go_router/go_router.dart';
 
 import '../core/services/tts_service.dart';
 import '../features/notifications/application/notification_providers.dart';
+import '../features/sync/application/auto_sync_controller.dart';
 import '../shared/providers/app_providers.dart';
 import 'router.dart';
 import 'theme/app_theme.dart';
@@ -52,6 +53,10 @@ class _LexivoraAppState extends ConsumerState<LexivoraApp>
             .read(notificationControllerProvider.notifier)
             .refreshPermissionAndReconcile(),
       );
+      unawaited(ref.read(autoSyncProvider.notifier).syncOnResume());
+    } else if (state == AppLifecycleState.paused ||
+        state == AppLifecycleState.detached) {
+      unawaited(ref.read(autoSyncProvider.notifier).flushPendingSync());
     }
   }
 
@@ -115,6 +120,9 @@ class _LexivoraAppState extends ConsumerState<LexivoraApp>
         });
       }
     });
+    // Keep authenticated background cloud sync alive across tab navigation
+    // without rebuilding MaterialApp.router on sync status transitions.
+    ref.listen<AutoSyncState>(autoSyncProvider, (_, _) {});
 
     return MaterialApp.router(
       title: 'Articulation',

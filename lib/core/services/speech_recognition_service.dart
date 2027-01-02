@@ -12,6 +12,20 @@ import 'android_speech_recognizer_client.dart';
 /// Lifecycle status emitted by [SpeechRecognitionService].
 enum SpeechRecognitionStatus { listening, notListening, done }
 
+/// Appends a speech-recognition segment onto an already committed transcript
+/// without duplicating cumulative prefixes or adding extra whitespace.
+String appendTranscriptSegment(String committed, String nextSegment) {
+  final base = committed.trim();
+  final next = nextSegment.trim();
+  if (next.isEmpty) return base;
+  if (base.isEmpty) return next;
+  final baseLower = base.toLowerCase();
+  final nextLower = next.toLowerCase();
+  if (baseLower == nextLower || baseLower.endsWith(nextLower)) return base;
+  if (nextLower.startsWith(baseLower)) return next;
+  return '$base $next';
+}
+
 /// Transcription update emitted while or after listening.
 class SpeechRecognitionResultEvent {
   const SpeechRecognitionResultEvent({
@@ -355,6 +369,7 @@ class DeviceSpeechRecognitionService implements SpeechRecognitionService {
           listenFor: listenFor,
           pauseFor: pauseFor,
           localeId: localeId,
+          useDictationMode: useDictationMode,
         );
         return;
       } on PlatformException catch (exc) {

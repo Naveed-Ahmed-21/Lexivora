@@ -91,12 +91,14 @@ class AndroidSpeechRecognizerClient {
     required Duration listenFor,
     required Duration pauseFor,
     String? localeId,
+    bool useDictationMode = false,
   }) async {
     final result = await _channel.invokeMethod<bool>('startListening', {
       'sessionId': sessionId,
       'listenForMs': listenFor.inMilliseconds,
       'pauseForMs': pauseFor.inMilliseconds,
       'localeId': localeId,
+      'useDictationMode': useDictationMode,
       'debugLogging': kDebugMode,
     });
     return result ?? false;

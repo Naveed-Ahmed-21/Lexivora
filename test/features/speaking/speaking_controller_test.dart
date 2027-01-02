@@ -1421,8 +1421,8 @@ void main() {
         ),
       );
       await controller.startListening();
-      expect(speech.capturedListenFor, const Duration(seconds: 15));
-      expect(speech.capturedPauseFor, const Duration(seconds: 3));
+      expect(speech.capturedListenFor, const Duration(seconds: 45));
+      expect(speech.capturedPauseFor, const Duration(seconds: 5));
     });
 
     test('transitions to processing on notListening and accepts delayed final transcript', () async {

@@ -538,6 +538,113 @@ void main() {
         expect(find.text('Unclaimed guest progress found'), findsOneWidget);
         expect(find.text('Merge guest progress into account'), findsOneWidget);
         expect(store.isGuestClaimed(guestId), isFalse);
+
+        // Pressing Back from Account while signed in must route to Today, NOT
+        // pop back onto the AuthEntry login screen.
+        await tester.tap(find.byTooltip('Back'));
+        await tester.pumpAndSettle();
+        expect(
+          router.routerDelegate.currentConfiguration.uri.path,
+          AppRoutes.today,
+        );
+        expect(find.text('Today for Alice'), findsOneWidget);
+        expect(find.text('Continue as Guest'), findsNothing);
+      },
+    );
+
+    testWidgets(
+      'guest logout followed by existing account login routes to MainShell '
+      'and clears active guest flag',
+      (tester) async {
+        SharedPreferences.setMockInitialValues({});
+        final rawPrefs = await SharedPreferences.getInstance();
+        final authRepo = _ControllableAuthRepo();
+        final cloudRepo = _ControllableCloudRepo()
+          ..snapshotsByUid['uid_alice'] = _userSnapshot('Alice', 'advanced');
+        addTearDown(authRepo.dispose);
+
+        final container = await _pumpApp(
+          tester,
+          rawPrefs: rawPrefs,
+          authRepo: authRepo,
+          cloudRepo: cloudRepo,
+        );
+
+        // Enter guest mode and finish onboarding.
+        await tester.tap(find.text('Continue as Guest'));
+        await tester.pumpAndSettle();
+        expect(container.read(guestSessionProvider).isActive, isTrue);
+
+        // Leave guest mode -> back to AuthEntry.
+        await container
+            .read(guestSessionProvider.notifier)
+            .deactivateGuestMode();
+        final router = container.read(appRouterProvider);
+        router.go(AppRoutes.authEntry);
+        await tester.pumpAndSettle();
+        expect(find.text('Log In'), findsOneWidget);
+
+        // Log into existing account -> goes straight to Today (MainShell).
+        await tester.tap(find.text('Log In'));
+        await tester.pumpAndSettle();
+        await _submitLoginForm(
+          tester,
+          email: 'alice@example.com',
+          password: 'Password123',
+        );
+        await tester.pumpAndSettle();
+
+        expect(
+          router.routerDelegate.currentConfiguration.uri.path,
+          AppRoutes.today,
+        );
+        expect(find.text('Today for Alice'), findsOneWidget);
+        expect(container.read(guestSessionProvider).isActive, isFalse);
+        expect(container.read(activeIdentityProvider)?.key, 'user:uid_alice');
+      },
+    );
+
+    testWidgets(
+      'transient auth stream error while signed in does not downgrade session '
+      'or kick user back to AuthEntry',
+      (tester) async {
+        SharedPreferences.setMockInitialValues({});
+        final rawPrefs = await SharedPreferences.getInstance();
+        final authRepo = _ControllableAuthRepo();
+        final cloudRepo = _ControllableCloudRepo()
+          ..snapshotsByUid['uid_alice'] = _userSnapshot('Alice', 'advanced');
+        addTearDown(authRepo.dispose);
+
+        final container = await _pumpApp(
+          tester,
+          rawPrefs: rawPrefs,
+          authRepo: authRepo,
+          cloudRepo: cloudRepo,
+        );
+
+        await tester.tap(find.text('Log In'));
+        await tester.pumpAndSettle();
+        await _submitLoginForm(
+          tester,
+          email: 'alice@example.com',
+          password: 'Password123',
+        );
+        await tester.pumpAndSettle();
+
+        authRepo._controller.addError(Exception('transient network blip'));
+        await tester.pumpAndSettle();
+
+        expect(container.read(authControllerProvider).isSignedIn, isTrue);
+        expect(container.read(activeIdentityProvider)?.key, 'user:uid_alice');
+        expect(
+          container
+              .read(appRouterProvider)
+              .routerDelegate
+              .currentConfiguration
+              .uri
+              .path,
+          AppRoutes.today,
+        );
       },
     );
   });

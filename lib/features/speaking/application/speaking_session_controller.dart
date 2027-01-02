@@ -260,20 +260,40 @@ class SpeakingSessionController extends Notifier<SpeakingSessionState> {
   static final Random _secureRandom = Random.secure();
   static const Duration _processingTimeout = Duration(seconds: 5);
   static const Duration _doneGraceWindow = Duration(milliseconds: 600);
+  static const Duration _segmentRestartDelay = Duration(milliseconds: 250);
+  static const int _maxSentenceRestarts = 3;
+  static const int _maxConversationRestarts = 10;
+  static const int _maxConsecutiveEmptyRestarts = 2;
+  static const Duration _maxSentenceTotalDuration = Duration(seconds: 45);
+  static const Duration _maxConversationTotalDuration = Duration(seconds: 90);
 
   int _sessionGeneration = 0;
   int _sessionSeedCounter = 0;
   int _exerciseGeneration = 0;
   int _listenGeneration = 0;
+  int _segmentGeneration = 0;
   int _ttsGeneration = 0;
   int? _activeStartGeneration;
   int _latestStartAttemptGen = 0;
   Future<void>? _pendingTtsStop;
   String? _pendingAttemptId;
+  String _committedTranscript = '';
+  String _currentSegmentPartial = '';
+  int _segmentRestartCount = 0;
+  int _consecutiveEmptyRestarts = 0;
+  bool _userRequestedStop = false;
+  Duration _activeSegmentListenFor = const Duration(seconds: 25);
+  Duration _activeSegmentPauseFor = const Duration(seconds: 5);
   DateTime? _listenStartedAt;
   Duration? _stoppedListeningDuration;
   Timer? _processingTimer;
   Timer? _targetProgressTimer;
+  Timer? _restartTimer;
+
+  void _cancelRestartTimer() {
+    _restartTimer?.cancel();
+    _restartTimer = null;
+  }
 
   void _cancelTargetProgressTimer() {
     _targetProgressTimer?.cancel();
@@ -281,9 +301,15 @@ class SpeakingSessionController extends Notifier<SpeakingSessionState> {
   }
 
   void _resetListeningTimer() {
+    _cancelRestartTimer();
     _cancelTargetProgressTimer();
     _listenStartedAt = null;
     _stoppedListeningDuration = null;
+    _committedTranscript = '';
+    _currentSegmentPartial = '';
+    _segmentRestartCount = 0;
+    _consecutiveEmptyRestarts = 0;
+    _userRequestedStop = false;
   }
 
   void _markListeningStartedIfNeeded(int sessionGen, int exerciseGen, int gen) {
@@ -759,35 +785,50 @@ class SpeakingSessionController extends Notifier<SpeakingSessionState> {
       final isOneMinute =
           exercise.structuredMode == StructuredSpeakingMode.oneMinuteSpeaking;
       final listenFor = isOneMinute
-          ? const Duration(seconds: 65)
+          ? const Duration(seconds: 75)
           : switch (exercise.type) {
               SpeakingExerciseType.wordPronunciation => const Duration(
                 seconds: 25,
               ),
-              SpeakingExerciseType.conversation => const Duration(seconds: 30),
+              SpeakingExerciseType.conversation => const Duration(seconds: 60),
               SpeakingExerciseType.sentenceSpeaking => const Duration(
-                seconds: 15,
+                seconds: 45,
               ),
             };
       final pauseFor = isOneMinute
-          ? const Duration(seconds: 5)
+          ? const Duration(seconds: 6)
           : switch (exercise.type) {
               SpeakingExerciseType.wordPronunciation => const Duration(
                 seconds: 5,
               ),
-              SpeakingExerciseType.conversation => const Duration(seconds: 4),
+              SpeakingExerciseType.conversation => const Duration(seconds: 6),
               SpeakingExerciseType.sentenceSpeaking => const Duration(
-                seconds: 3,
+                seconds: 5,
               ),
             };
+      _activeSegmentListenFor = listenFor;
+      _activeSegmentPauseFor = pauseFor;
+      final segGen = ++_segmentGeneration;
 
       await service.startListening(
-        onResult: (event) =>
-            _handleResult(sessionGen, exerciseGen, gen, exercise, event),
+        onResult: (event) => _handleResult(
+          sessionGen,
+          exerciseGen,
+          gen,
+          segGen,
+          exercise,
+          event,
+        ),
         onError: (event) =>
-            _handleError(sessionGen, exerciseGen, gen, exercise, event),
-        onStatus: (status) =>
-            _handleStatus(sessionGen, exerciseGen, gen, exercise, status),
+            _handleError(sessionGen, exerciseGen, gen, segGen, exercise, event),
+        onStatus: (status) => _handleStatus(
+          sessionGen,
+          exerciseGen,
+          gen,
+          segGen,
+          exercise,
+          status,
+        ),
         listenFor: listenFor,
         pauseFor: pauseFor,
         useDictationMode:
@@ -916,6 +957,9 @@ class SpeakingSessionController extends Notifier<SpeakingSessionState> {
   Future<void> stopListening() async {
     if (state.phase != SpeakingSessionPhase.listening) return;
 
+    _userRequestedStop = true;
+    final pendingRestart = _restartTimer != null;
+    _cancelRestartTimer();
     _cancelTargetProgressTimer();
     final startedAt = _listenStartedAt;
     var elapsedSec = state.elapsedListeningSeconds;
@@ -925,6 +969,29 @@ class SpeakingSessionController extends Notifier<SpeakingSessionState> {
         _stoppedListeningDuration = elapsed;
         elapsedSec = elapsed.inSeconds;
       }
+    }
+
+    // If the user taps Stop during a brief segment-restart cooldown, finalize
+    // immediately from the accumulated transcript without waiting for a timer.
+    if (pendingRestart) {
+      final exercise = state.currentExercise;
+      if (exercise != null) {
+        final combined = appendTranscriptSegment(
+          _committedTranscript,
+          _currentSegmentPartial,
+        );
+        _finalizeTranscript(
+          exercise,
+          combined,
+          isFinalResult: _committedTranscript.isNotEmpty,
+          usedPartialFallback:
+              _committedTranscript.isEmpty && combined.isNotEmpty,
+          reason: combined.isEmpty
+              ? RecognitionCompletionReason.noSpeech
+              : RecognitionCompletionReason.finalResult,
+        );
+      }
+      return;
     }
 
     state = state.copyWith(
@@ -1244,10 +1311,173 @@ class SpeakingSessionController extends Notifier<SpeakingSessionState> {
     );
   }
 
+  bool _canAutoRestartSegment(
+    SpeakingExercise exercise, {
+    required bool segmentHadSpeech,
+  }) {
+    if (_userRequestedStop) return false;
+    if (exercise.type == SpeakingExerciseType.wordPronunciation) return false;
+    // Never spin silently when zero speech has been heard in non-timed modes;
+    // once the user starts speaking (or in timed 1-minute mode), keep the mic
+    // open safely across Android segment cutoffs.
+    final isTimedOneMinute =
+        exercise.structuredMode == StructuredSpeakingMode.oneMinuteSpeaking;
+    final hasAnySpeech =
+        segmentHadSpeech || _committedTranscript.trim().isNotEmpty;
+    if (!hasAnySpeech && !isTimedOneMinute) return false;
+    final maxRestarts = exercise.type == SpeakingExerciseType.sentenceSpeaking
+        ? _maxSentenceRestarts
+        : _maxConversationRestarts;
+    if (_segmentRestartCount >= maxRestarts) return false;
+    final nextEmptyCount = segmentHadSpeech ? 0 : _consecutiveEmptyRestarts + 1;
+    if (nextEmptyCount >= _maxConsecutiveEmptyRestarts) return false;
+    final startedAt = _listenStartedAt;
+    if (startedAt != null) {
+      final elapsed = ref.read(clockProvider)().difference(startedAt);
+      final maxTotal = exercise.type == SpeakingExerciseType.sentenceSpeaking
+          ? _maxSentenceTotalDuration
+          : _maxConversationTotalDuration;
+      if (elapsed >= maxTotal) return false;
+    }
+    return true;
+  }
+
+  void _scheduleSegmentRestart({
+    required int sessionGen,
+    required int exerciseGen,
+    required int gen,
+    required SpeakingExercise exercise,
+    required String segmentText,
+  }) {
+    final trimmed = segmentText.trim();
+    final segmentHadSpeech = trimmed.isNotEmpty;
+    if (segmentHadSpeech) {
+      _committedTranscript = appendTranscriptSegment(
+        _committedTranscript,
+        trimmed,
+      );
+      _consecutiveEmptyRestarts = 0;
+    } else {
+      _consecutiveEmptyRestarts++;
+    }
+    _currentSegmentPartial = '';
+    _segmentRestartCount++;
+    _segmentGeneration++;
+    _cancelProcessingTimer();
+    _cancelRestartTimer();
+
+    state = state.copyWith(
+      phase: SpeakingSessionPhase.listening,
+      partialTranscription: _committedTranscript,
+      clearError: true,
+    );
+
+    final scheduledSegGen = _segmentGeneration;
+    _restartTimer = Timer(_segmentRestartDelay, () {
+      _restartTimer = null;
+      unawaited(
+        _restartSegment(
+          sessionGen: sessionGen,
+          exerciseGen: exerciseGen,
+          gen: gen,
+          segGen: scheduledSegGen,
+          exercise: exercise,
+        ),
+      );
+    });
+  }
+
+  Future<void> _restartSegment({
+    required int sessionGen,
+    required int exerciseGen,
+    required int gen,
+    required int segGen,
+    required SpeakingExercise exercise,
+  }) async {
+    if (!ref.mounted ||
+        _userRequestedStop ||
+        sessionGen != _sessionGeneration ||
+        exerciseGen != _exerciseGeneration ||
+        gen != _listenGeneration ||
+        segGen != _segmentGeneration ||
+        state.phase != SpeakingSessionPhase.listening) {
+      return;
+    }
+    final service = ref.read(speechRecognitionServiceProvider);
+    try {
+      await service.startListening(
+        onResult: (event) => _handleResult(
+          sessionGen,
+          exerciseGen,
+          gen,
+          segGen,
+          exercise,
+          event,
+        ),
+        onError: (event) =>
+            _handleError(sessionGen, exerciseGen, gen, segGen, exercise, event),
+        onStatus: (status) => _handleStatus(
+          sessionGen,
+          exerciseGen,
+          gen,
+          segGen,
+          exercise,
+          status,
+        ),
+        listenFor: _activeSegmentListenFor,
+        pauseFor: _activeSegmentPauseFor,
+        useDictationMode:
+            exercise.type != SpeakingExerciseType.wordPronunciation,
+      );
+    } on SpeechRecognitionFailure catch (failure) {
+      if (!ref.mounted ||
+          sessionGen != _sessionGeneration ||
+          exerciseGen != _exerciseGeneration ||
+          gen != _listenGeneration ||
+          segGen != _segmentGeneration) {
+        return;
+      }
+      if (_committedTranscript.trim().isNotEmpty) {
+        _finalizeTranscript(
+          exercise,
+          _committedTranscript,
+          isFinalResult: true,
+          usedPartialFallback: false,
+          reason: RecognitionCompletionReason.finalResult,
+        );
+        return;
+      }
+      _applyFailure(failure);
+    } catch (_) {
+      if (!ref.mounted ||
+          sessionGen != _sessionGeneration ||
+          exerciseGen != _exerciseGeneration ||
+          gen != _listenGeneration ||
+          segGen != _segmentGeneration) {
+        return;
+      }
+      if (_committedTranscript.trim().isNotEmpty) {
+        _finalizeTranscript(
+          exercise,
+          _committedTranscript,
+          isFinalResult: true,
+          usedPartialFallback: false,
+          reason: RecognitionCompletionReason.finalResult,
+        );
+        return;
+      }
+      state = state.copyWith(
+        phase: SpeakingSessionPhase.error,
+        errorMessage: 'Speech recognition stopped unexpectedly. Tap Retry.',
+      );
+    }
+  }
+
   void _handleResult(
     int sessionGen,
     int exerciseGen,
     int gen,
+    int segGen,
     SpeakingExercise exercise,
     SpeechRecognitionResultEvent event,
   ) {
@@ -1255,6 +1485,7 @@ class SpeakingSessionController extends Notifier<SpeakingSessionState> {
         sessionGen != _sessionGeneration ||
         exerciseGen != _exerciseGeneration ||
         gen != _listenGeneration ||
+        segGen != _segmentGeneration ||
         !state.isBusyListening) {
       return;
     }
@@ -1264,14 +1495,49 @@ class SpeakingSessionController extends Notifier<SpeakingSessionState> {
     }
 
     if (event.isFinal) {
-      final finalTrimmed = event.recognizedWords.trim();
-      if (finalTrimmed.isNotEmpty) {
+      final finalSegment = event.recognizedWords.trim().isNotEmpty
+          ? event.recognizedWords.trim()
+          : _currentSegmentPartial.trim();
+      final combined = appendTranscriptSegment(
+        _committedTranscript,
+        finalSegment,
+      );
+
+      // In conversation / structured / one-minute speaking modes, Android
+      // often emits `isFinal` after a brief pause or ~15s segment cutoff.
+      // Accumulate text and safely restart listening until the learner taps
+      // Stop or hits the bounded session cap.
+      if (current.type == SpeakingExerciseType.conversation &&
+          !_userRequestedStop &&
+          _canAutoRestartSegment(
+            current,
+            segmentHadSpeech: finalSegment.isNotEmpty,
+          )) {
+        _scheduleSegmentRestart(
+          sessionGen: sessionGen,
+          exerciseGen: exerciseGen,
+          gen: gen,
+          exercise: current,
+          segmentText: finalSegment,
+        );
+        return;
+      }
+
+      if (combined.isNotEmpty) {
         _finalizeTranscript(
           current,
-          finalTrimmed,
-          isFinalResult: true,
-          usedPartialFallback: false,
-          reason: RecognitionCompletionReason.finalResult,
+          combined,
+          isFinalResult:
+              event.recognizedWords.trim().isNotEmpty ||
+              _committedTranscript.trim().isNotEmpty,
+          usedPartialFallback:
+              event.recognizedWords.trim().isEmpty &&
+              _committedTranscript.trim().isEmpty,
+          reason:
+              event.recognizedWords.trim().isNotEmpty ||
+                  _committedTranscript.trim().isNotEmpty
+              ? RecognitionCompletionReason.finalResult
+              : RecognitionCompletionReason.partialFallback,
         );
       } else {
         // Recover a valid partial transcript from the same session if Android
@@ -1283,11 +1549,18 @@ class SpeakingSessionController extends Notifier<SpeakingSessionState> {
 
     // Never erase an existing non-empty live transcript with a trailing empty
     // partial update from the recognizer.
+    final incoming = event.recognizedWords.trim();
+    if (incoming.isNotEmpty) {
+      _currentSegmentPartial = incoming;
+    }
+    final combinedPartial = appendTranscriptSegment(
+      _committedTranscript,
+      _currentSegmentPartial,
+    );
     final nextPartial =
-        event.recognizedWords.trim().isEmpty &&
-            state.partialTranscription.trim().isNotEmpty
+        combinedPartial.isEmpty && state.partialTranscription.trim().isNotEmpty
         ? state.partialTranscription
-        : event.recognizedWords;
+        : combinedPartial;
 
     state = state.copyWith(
       phase: state.phase == SpeakingSessionPhase.processing
@@ -1301,6 +1574,7 @@ class SpeakingSessionController extends Notifier<SpeakingSessionState> {
     int sessionGen,
     int exerciseGen,
     int gen,
+    int segGen,
     SpeakingExercise exercise,
     SpeechRecognitionErrorEvent event,
   ) {
@@ -1308,6 +1582,7 @@ class SpeakingSessionController extends Notifier<SpeakingSessionState> {
         sessionGen != _sessionGeneration ||
         exerciseGen != _exerciseGeneration ||
         gen != _listenGeneration ||
+        segGen != _segmentGeneration ||
         !state.isBusyListening) {
       return;
     }
@@ -1317,17 +1592,52 @@ class SpeakingSessionController extends Notifier<SpeakingSessionState> {
     }
     _cancelProcessingTimer();
 
-    // No-match/no-speech ends normally without a hard platform failure; recover
-    // a valid live transcript from this session if one was already received.
+    // No-match/speech-timeout often fires mid-session on Android during a
+    // thinking pause. Restart safely for sentence/conversation/structured modes
+    // within the bounded retry budget; preserve any transcript already heard.
     if (event.kind == SpeechRecognitionErrorKind.noSpeech) {
+      final segmentText = _currentSegmentPartial.trim();
+      if (!_userRequestedStop &&
+          _canAutoRestartSegment(
+            current,
+            segmentHadSpeech: segmentText.isNotEmpty,
+          )) {
+        _scheduleSegmentRestart(
+          sessionGen: sessionGen,
+          exerciseGen: exerciseGen,
+          gen: gen,
+          exercise: current,
+          segmentText: segmentText,
+        );
+        return;
+      }
       _finalizeWhenDoneWithoutFinal(current);
       return;
     }
 
+    _cancelRestartTimer();
     _listenGeneration++;
+    _segmentGeneration++;
     _activeStartGeneration = null;
     if (event.permanent) {
       unawaited(ref.read(speechRecognitionServiceProvider).cancelListening());
+    }
+
+    // Only finalize from already-committed earlier segments on a hard error;
+    // never convert an uncommitted partial from a failed segment into a
+    // false fallback result.
+    final committed = _committedTranscript.trim();
+    if (committed.isNotEmpty &&
+        event.kind != SpeechRecognitionErrorKind.permissionDenied &&
+        event.kind != SpeechRecognitionErrorKind.unavailable) {
+      _finalizeTranscript(
+        current,
+        committed,
+        isFinalResult: true,
+        usedPartialFallback: false,
+        reason: RecognitionCompletionReason.finalResult,
+      );
+      return;
     }
 
     final phase = switch (event.kind) {
@@ -1349,6 +1659,7 @@ class SpeakingSessionController extends Notifier<SpeakingSessionState> {
     int sessionGen,
     int exerciseGen,
     int gen,
+    int segGen,
     SpeakingExercise exercise,
     SpeechRecognitionStatus status,
   ) {
@@ -1356,6 +1667,7 @@ class SpeakingSessionController extends Notifier<SpeakingSessionState> {
         sessionGen != _sessionGeneration ||
         exerciseGen != _exerciseGeneration ||
         gen != _listenGeneration ||
+        segGen != _segmentGeneration ||
         !state.isBusyListening) {
       return;
     }
@@ -1383,6 +1695,21 @@ class SpeakingSessionController extends Notifier<SpeakingSessionState> {
     }
 
     if (status == SpeechRecognitionStatus.done) {
+      if (!_userRequestedStop &&
+          current.type == SpeakingExerciseType.conversation &&
+          _canAutoRestartSegment(
+            current,
+            segmentHadSpeech: _currentSegmentPartial.trim().isNotEmpty,
+          )) {
+        _scheduleSegmentRestart(
+          sessionGen: sessionGen,
+          exerciseGen: exerciseGen,
+          gen: gen,
+          exercise: current,
+          segmentText: _currentSegmentPartial,
+        );
+        return;
+      }
       if (state.finalTranscription.trim().isNotEmpty) {
         _finalizeWhenDoneWithoutFinal(current);
         return;
