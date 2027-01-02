@@ -20,6 +20,7 @@ import '../features/practice/presentation/sentence_completion_screen.dart';
 import '../features/practice/presentation/session_detail_screen.dart';
 import '../features/practice/presentation/thirty_day_challenge_screen.dart';
 import '../features/settings/presentation/about_screen.dart';
+import '../features/notifications/presentation/notification_settings_screen.dart';
 import '../features/settings/presentation/privacy_policy_screen.dart';
 import '../features/settings/presentation/profile_screen.dart';
 import '../features/settings/presentation/settings_screen.dart';
@@ -63,6 +64,7 @@ abstract final class AppRoutes {
   static const String speakingHistory = '/speaking/history';
   static const String aiRoleplay = '/speaking/ai-roleplay/:scenario';
   static const String aiSettings = '/settings/ai';
+  static const String notifications = '/settings/notifications';
   static const String account = '/account';
   static const String settings = '/settings';
   static const String profile = '/profile';
@@ -219,6 +221,11 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         path: AppRoutes.aiSettings,
         name: 'aiSettings',
         builder: (context, state) => const AiSettingsScreen(),
+      ),
+      GoRoute(
+        path: AppRoutes.notifications,
+        name: 'notifications',
+        builder: (context, state) => const NotificationSettingsScreen(),
       ),
       GoRoute(
         path: AppRoutes.authEntry,

@@ -9,8 +9,8 @@ import '../../../core/identity/identity_providers.dart';
 import '../../../core/widgets/lexivora_card.dart';
 import '../../../core/widgets/responsive_page.dart';
 import '../../../core/widgets/section_header.dart';
-import '../../ai_backend/application/ai_backend_providers.dart';
 import '../../auth/application/auth_providers.dart';
+import '../../notifications/application/notification_providers.dart';
 import '../../onboarding/application/onboarding_controller.dart';
 import '../../practice/application/learning_level_controller.dart';
 import '../../speaking/application/accent_controller.dart';
@@ -21,8 +21,8 @@ import '../domain/app_info.dart';
 /// Complete, honest Settings screen grouping Account, Learning Preferences,
 /// App & Accessibility information, and Support / Legal pages.
 ///
-/// Never displays unimplemented toggles (no fake dark-mode or notification
-/// switches).
+/// Only displays genuinely implemented controls (dark mode remains noted as
+/// unavailable; local reminders are fully configurable under Notifications).
 class SettingsScreen extends ConsumerWidget {
   const SettingsScreen({super.key});
 
@@ -35,7 +35,7 @@ class SettingsScreen extends ConsumerWidget {
     final accentState = accentAsync.asData?.value;
     final voiceState = ref.watch(ttsVoiceSelectionProvider).asData?.value;
     final meaningLanguage = ref.watch(meaningLanguageProvider);
-    final aiSettings = ref.watch(aiSettingsProvider);
+    final notificationState = ref.watch(notificationControllerProvider);
     final textTheme = Theme.of(context).textTheme;
 
     final displayName = onboarding.displayName.trim().isEmpty
@@ -50,6 +50,17 @@ class SettingsScreen extends ConsumerWidget {
     final meaningSubtitle = meaningLanguage.code == 'en'
         ? 'English'
         : '${meaningLanguage.englishLabel} (${meaningLanguage.nativeLabel})';
+
+    final notificationSubtitle =
+        notificationState.permissionState.isDeniedOrBlocked
+        ? 'Permission blocked — open to fix'
+        : !notificationState.preferences.masterEnabled
+        ? 'Off — local reminders disabled'
+        : notificationState.scheduledCount == 0
+        ? 'On — no upcoming reminders needed'
+        : notificationState.scheduledCount == 1
+        ? 'On — 1 reminder scheduled'
+        : 'On — ${notificationState.scheduledCount} reminders scheduled';
 
     return Scaffold(
       backgroundColor: AppColors.background,
@@ -164,17 +175,10 @@ class SettingsScreen extends ConsumerWidget {
                 ),
                 const _RowDivider(),
                 _SettingsRow(
-                  icon: Icons.mic_none_rounded,
-                  title: 'Speaking practice',
-                  subtitle: 'Word, sentence, and structured speaking modes',
-                  onTap: () => context.push(AppRoutes.speaking),
-                ),
-                const _RowDivider(),
-                _SettingsRow(
-                  icon: Icons.auto_awesome_outlined,
-                  title: 'AI practice settings',
-                  subtitle: aiSettings.statusLabel,
-                  onTap: () => context.push(AppRoutes.aiSettings),
+                  icon: Icons.notifications_outlined,
+                  title: 'Notifications',
+                  subtitle: notificationSubtitle,
+                  onTap: () => context.push(AppRoutes.notifications),
                 ),
               ],
             ),

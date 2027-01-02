@@ -2,5 +2,6 @@
 <resources>
     <color name="ic_launcher_background">#F5F3ED</color>
     <color name="splash_background">#F5F3ED</color>
+    <color name="notification_accent">#285C46</color>
 </resources>
 

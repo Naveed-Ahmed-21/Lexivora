@@ -1,0 +1,32 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <!-- Monochrome white Articulation brand mark: stylized A + open book + sound waves -->
+    <group
+        android:pivotX="12"
+        android:pivotY="12"
+        android:scaleX="0.82"
+        android:scaleY="0.82">
+        <path
+            android:fillColor="#FFFFFF"
+            android:fillType="evenOdd"
+            android:pathData="M9.6,2.4C10.0,1.9 10.6,1.9 11.0,2.4L15.9,14.8L16.7,15.4L13.1,15.4L13.6,14.8L12.7,12.3L7.9,12.3L6.9,14.8L7.5,15.4L3.8,15.4L4.7,14.8ZM10.3,5.8L8.6,10.7L12.0,10.7Z" />
+        <!-- Open book base -->
+        <path
+            android:fillColor="#FFFFFF"
+            android:pathData="M1.6,19.4C4.9,17.2 8.4,17.0 12.0,19.8C15.6,17.0 19.1,17.2 22.4,19.4L21.7,21.0C18.7,19.1 15.4,19.2 12.0,22.0C8.6,19.2 5.3,19.1 2.3,21.0Z" />
+        <!-- Upper open book page accent -->
+        <path
+            android:fillColor="#FFFFFF"
+            android:pathData="M2.8,17.0C5.8,15.3 8.8,15.4 11.7,18.0C8.9,16.5 6.0,16.6 3.5,18.1ZM21.2,17.0C18.2,15.3 15.2,15.4 12.3,18.0C15.1,16.5 18.0,16.6 20.5,18.1Z" />
+        <!-- Sound waves -->
+        <path
+            android:fillColor="#00000000"
+            android:strokeColor="#FFFFFF"
+            android:strokeWidth="1.05"
+            android:strokeLineCap="round"
+            android:pathData="M16.5,7.9L16.5,10.3M18.2,6.2L18.2,11.9M19.9,4.7L19.9,13.4M21.6,6.6L21.6,11.5" />
+    </group>
+</vector>

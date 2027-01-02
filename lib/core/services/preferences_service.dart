@@ -97,6 +97,10 @@ abstract interface class PreferencesService {
   /// (`{ "<uid>": { "version": "...", "acceptedAt": "..." } }`).
   String? getTermsAcceptanceJson();
   Future<void> saveTermsAcceptanceJson(String json);
+
+  /// JSON object storing local notification preferences for the active scope.
+  String? getNotificationPreferencesJson();
+  Future<void> saveNotificationPreferencesJson(String json);
 }
 
 /// [SharedPreferences]-backed implementation of [PreferencesService].
@@ -161,6 +165,8 @@ class SharedPreferencesService implements PreferencesService {
   static const String _dismissedRecommendationsKey =
       'dismissed_recommendations_v1';
   static const String _termsAcceptanceKey = 'legal_terms_acceptance_v1';
+  static const String _notificationPreferencesKey =
+      'notification_preferences_v1';
 
   static const String _dailyWordsPrefix = 'daily_words_';
   static const String _completedWordsPrefix = 'daily_completed_';
@@ -443,5 +449,14 @@ class SharedPreferencesService implements PreferencesService {
   @override
   Future<void> saveTermsAcceptanceJson(String json) async {
     await _prefs.setString(_termsAcceptanceKey, json);
+  }
+
+  @override
+  String? getNotificationPreferencesJson() =>
+      _prefs.getString(_scoped(_notificationPreferencesKey));
+
+  @override
+  Future<void> saveNotificationPreferencesJson(String json) async {
+    await _prefs.setString(_scoped(_notificationPreferencesKey), json);
   }
 }

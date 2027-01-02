@@ -127,3 +127,20 @@ Use typed domain/application failures where useful. Convert platform and Firebas
 - **Optional advanced BYOK fallback (`GroqAiBackendService`):** When no Worker URL is compiled into a build, learners may optionally supply their own free Groq API key stored encrypted on-device via the zero-dependency native channel `com.naveed.lexivora/secure_storage` (Android Keystore AES-256-GCM / iOS Keychain) and scoped to the active `AppIdentity`.
 - **Offline fallback (`RoutingAiBackendService`):** When neither the Worker nor a user key is active (or while offline/rate-limited), zero fake AI replies are generated; all 72 curated scripted roleplays, 33 one-minute topics, and local transcript/pace feedback remain usable.
 - See [AI_BACKEND_DEPLOYMENT.md](AI_BACKEND_DEPLOYMENT.md) for deployment commands and privacy details.
+
+## Local notifications (`lib/features/notifications/`)
+
+- **Local-only scheduling:** Uses `flutter_local_notifications`, `timezone`, and `flutter_timezone` with no Firebase Cloud Messaging (FCM) and no external push server.
+- **Separation of concerns:**
+  - `domain/notification_models.dart`: Stable notification IDs (`1001`–`1005`), Android channels, iOS category IDs, validated deep-link routes, `QuietHours`, `NotificationPreferences`, `NotificationContextSnapshot`, and `PlannedNotification`.
+  - `domain/notification_scheduler.dart`: Pure Dart scheduling/deduplication engine reading real daily session, SM-2 review, speaking attempt, streak, weekly challenge, and 30-day challenge state.
+  - `data/local_notification_repository.dart`: Identity-scoped persistence backed by `PreferencesService` (`notification_preferences_v1`).
+  - `data/local_notification_service.dart`: `NotificationService` abstraction and `FlutterLocalNotificationService` implementation (Android `inexactAllowWhileIdle`, iOS `UNUserNotificationCenter` categories, no launch-time OS prompt).
+  - `application/notification_providers.dart`: `NotificationController`, `notificationContextProvider`, and `pendingNotificationRouteProvider` with automatic reconciliation on launch, app resume, preference updates, and learning progress changes.
+  - `presentation/notification_settings_screen.dart`: Settings UI with permission status, benefit rationale dialog before requesting OS permission, individual toggles/times, quiet hours, and system settings fallback.
+
+## Firebase iOS configuration
+
+- `ios/Runner/GoogleService-Info.plist` is kept gitignored (`.gitignore`) and restored on Codemagic from `GOOGLE_SERVICE_INFO_PLIST_BASE64` with `PROJECT_ID` and `BUNDLE_ID` validation (no secrets echoed).
+- `ios/Runner.xcodeproj/project.pbxproj` bundles `GoogleService-Info.plist` into `Runner.app` via a safe conditional shell build phase so builds without the gitignored plist still compile in guest-mode fallback.
+- `FirebaseInitializer.initialize()` in `lib/main.dart` remains the single initialization point for both Android and iOS (no duplicate `FirebaseApp.configure()` in `AppDelegate.swift`).

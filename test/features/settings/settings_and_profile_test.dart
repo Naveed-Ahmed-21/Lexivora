@@ -148,6 +148,8 @@ void main() {
       expect(find.text('Privacy Policy'), findsOneWidget);
       expect(find.text('Terms and Conditions'), findsOneWidget);
       expect(find.text('Open-source licenses'), findsNothing);
+      expect(find.text('AI practice settings'), findsNothing);
+      expect(find.text('Speaking practice'), findsNothing);
       expect(find.text('Legal notices'), findsOneWidget);
       expect(find.text('About Articulation'), findsOneWidget);
       expect(find.text(AppInfo.versionLabel), findsOneWidget);

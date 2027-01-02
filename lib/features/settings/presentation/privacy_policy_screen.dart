@@ -107,6 +107,9 @@ class PrivacyPolicyScreen extends StatelessWidget {
             'sign-in.',
         'Deny microphone permission and still use vocabulary, flashcards, '
             'quizzes, and TTS playback.',
+        'Enable or disable local study reminders and quiet hours anytime from '
+            'Settings > Notifications. Reminder preferences stay scoped to your '
+            'active profile on this device.',
       ],
       paragraphs: [],
     ),

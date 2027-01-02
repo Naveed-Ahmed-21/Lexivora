@@ -185,3 +185,9 @@ The supplied assignment's first page says 5 words daily while the second page sa
 - **Guest sign-in prompt:** When the Worker is enabled and a learner is in guest mode, the UI clearly asks them to sign in (never requesting an API key) or continue with offline scripted practice.
 - **Optional advanced BYOK & offline fallback:** When a build has no Worker URL configured, learners can still use all offline features immediately, or optionally supply their own free Groq API key encrypted on-device.
 - **Honest AI disclosure:** AI feedback analyzes text transcripts only (grammar, sentence structure, vocabulary, clarity, relevance, improved phrasing). Phoneme-level pronunciation scoring, stress detection, and intonation analysis remain explicitly unavailable within a ₹0 budget. See [AI_BACKEND_DEPLOYMENT.md](AI_BACKEND_DEPLOYMENT.md).
+
+## Local notification reminders
+
+- Articulation provides **local-only, user-configurable reminders** under **Settings → Notifications** (no FCM, no push marketing, ₹0 cost).
+- **Default anti-spam setup:** Master switch starts off until the learner opts in; an in-app rationale explains the benefit before requesting OS permission. Default categories are daily vocabulary (`09:00`), due SM-2 reviews (`14:00`), and evening streak reminder (`20:30`). Speaking practice (`18:30`) and weekly/30-day challenge (`11:00`) are opt-in.
+- Reminders skip completed goals automatically, respect configurable quiet hours (default `22:00`–`07:30`), use the device local timezone with DST-safe calendar scheduling, and open the matching in-app screen when tapped.

@@ -22,6 +22,23 @@ workflows:
         AI_ENABLED: "true"
         LEXIVORA_AI_WORKER_URL: "https://lexivora-ai-backend.lexivora-ai.workers.dev"
     scripts:
+      - name: Restore optional GoogleService-Info.plist
+        script: |
+          set +x
+          if [ -n "${GOOGLE_SERVICE_INFO_PLIST_BASE64:-}" ]; then
+            printf '%s' "$GOOGLE_SERVICE_INFO_PLIST_BASE64" | base64 --decode > ios/Runner/GoogleService-Info.plist
+            chmod 600 ios/Runner/GoogleService-Info.plist
+            PROJECT_ID=$(plutil -extract PROJECT_ID raw -o - ios/Runner/GoogleService-Info.plist)
+            BUNDLE_ID_CHECK=$(plutil -extract BUNDLE_ID raw -o - ios/Runner/GoogleService-Info.plist)
+            if [ "$PROJECT_ID" != "lexivora-e492b" ] || [ "$BUNDLE_ID_CHECK" != "$BUNDLE_ID" ]; then
+              echo "ERROR: GoogleService-Info.plist PROJECT_ID or BUNDLE_ID mismatch."
+              rm -f ios/Runner/GoogleService-Info.plist
+              exit 1
+            fi
+            echo "Validated GoogleService-Info.plist for $BUNDLE_ID ($PROJECT_ID)."
+          else
+            echo "No GOOGLE_SERVICE_INFO_PLIST_BASE64 set; building guest-mode-compatible iOS binary."
+          fi
       - name: Get Flutter packages
         script: flutter pub get
       - name: Run static analysis and tests
@@ -64,8 +81,18 @@ workflows:
     scripts:
       - name: Decode optional GoogleService-Info.plist
         script: |
+          set +x
           if [ -n "${GOOGLE_SERVICE_INFO_PLIST_BASE64:-}" ]; then
-            echo "$GOOGLE_SERVICE_INFO_PLIST_BASE64" | base64 --decode > ios/Runner/GoogleService-Info.plist
+            printf '%s' "$GOOGLE_SERVICE_INFO_PLIST_BASE64" | base64 --decode > ios/Runner/GoogleService-Info.plist
+            chmod 600 ios/Runner/GoogleService-Info.plist
+            PROJECT_ID=$(plutil -extract PROJECT_ID raw -o - ios/Runner/GoogleService-Info.plist)
+            BUNDLE_ID_CHECK=$(plutil -extract BUNDLE_ID raw -o - ios/Runner/GoogleService-Info.plist)
+            if [ "$PROJECT_ID" != "lexivora-e492b" ] || [ "$BUNDLE_ID_CHECK" != "$BUNDLE_ID" ]; then
+              echo "ERROR: GoogleService-Info.plist PROJECT_ID or BUNDLE_ID mismatch."
+              rm -f ios/Runner/GoogleService-Info.plist
+              exit 1
+            fi
+            echo "Validated GoogleService-Info.plist for $BUNDLE_ID ($PROJECT_ID)."
           else
             echo "No GOOGLE_SERVICE_INFO_PLIST_BASE64 set; building guest-mode-compatible iOS binary."
           fi

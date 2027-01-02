@@ -72,6 +72,7 @@ class FakePreferencesService implements PreferencesService {
   String? _preferencesUpdatedAtIso;
   String? _dismissedRecommendationsJson;
   String? _termsAcceptanceJson;
+  String? _notificationPreferencesJson;
 
   final Map<String, List<String>> _dailyWords = {};
   final Map<String, List<String>> _completedWords = {};
@@ -266,6 +267,14 @@ class FakePreferencesService implements PreferencesService {
   @override
   Future<void> saveTermsAcceptanceJson(String json) async {
     _termsAcceptanceJson = json;
+  }
+
+  @override
+  String? getNotificationPreferencesJson() => _notificationPreferencesJson;
+
+  @override
+  Future<void> saveNotificationPreferencesJson(String json) async {
+    _notificationPreferencesJson = json;
   }
 }
 

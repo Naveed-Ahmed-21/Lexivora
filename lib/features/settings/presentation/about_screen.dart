@@ -83,6 +83,8 @@ class AboutScreen extends StatelessWidget {
                       'accents/voices, and speech-to-text transcripts.',
                   'Progress tracking, streaks, achievements, weekly goals, and '
                       'a 30-day learning challenge.',
+                  'Optional local study reminders with quiet hours and '
+                      'timezone-aware scheduling.',
                   'Offline-first guest mode with optional cloud backup.',
                 ],
               ),

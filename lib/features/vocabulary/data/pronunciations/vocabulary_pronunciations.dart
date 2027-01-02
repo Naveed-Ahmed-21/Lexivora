@@ -44,4 +44,3 @@ List<VocabularyWord> attachPronunciations(List<VocabularyWord> words) {
       })
       .toList(growable: false);
 }
-
